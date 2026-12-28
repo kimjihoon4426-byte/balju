@@ -511,9 +511,13 @@ async function enter() {
   const { data: m, error } = await sb.from('po_members').select('space,title').maybeSingle();
   if (error) throw error;
   if (!m) { await sb.auth.signOut({ scope: 'local' }); show('login'); lmsg('이 아이디는 발주취합기를 쓸 수 없습니다. 관리자에게 사용 등록을 요청해 주세요.'); return; }
-  const { data: c, error: e2 } = await sb.from('po_docs').select('data').eq('space', 'shared').eq('id', 'config').maybeSingle();
+  /* 함께 쓰는 매입처 목록에 이 사람 몫(config-add)을 더한다 */
+  const { data: cs, error: e2 } = await sb.from('po_docs').select('id,data').in('id', ['config', 'config-add']).in('space', ['shared', m.space]);
+  const c = cs?.find(x => x.id === 'config')?.data, add = cs?.find(x => x.id === 'config-add')?.data || {};
   if (e2 || !c) throw e2 || new Error('매입처 목록이 없습니다');
-  member = m; space = m.space; setConfig(c.data); db = store(space);
+  for (const k of ['bare', 'raw']) c[k] = [...(add[k] || []), ...(c[k] || [])];
+  for (const k of ['main', 'suppliers']) c[k] = [...new Set([...c[k], ...(add[k] || [])])];
+  member = m; space = m.space; setConfig(c); db = store(space);
   $('appTitle').textContent = document.title = m.title; $('who').textContent = '로그인됨';
   show('app'); await init();
 }
