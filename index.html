@@ -82,6 +82,7 @@ input[type=date],select{min-height:44px;padding:0 10px;border:1.5px solid var(--
 <section class="card" id="inCard">
   <label class="drop" id="drop"><b>집계표와 현황표를 함께 끌어다 놓거나 눌러서 고르세요</b><span class="muted" id="dropNote">두 파일은 자동으로 구분합니다</span><input type="file" id="fIn" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple class="hide"></label>
   <div class="slots"><div class="slot" id="sS"></div><div class="slot" id="sD"></div></div>
+  <div id="clr"></div>
   <div id="warn" aria-live="polite"></div>
 </section>
 
@@ -249,7 +250,7 @@ const now = new Date(), pad = n => String(n).padStart(2, '0'), iso = d => `${d.g
 let date = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + (now.getHours() >= 12 ? 1 : 0)));
 let round = now.getHours() >= 3 && now.getHours() < 12 ? 2 : 1;
 let cfg = { sup: {}, det: {}, items: {} }, rec = { 1: null, 2: null }, slot = { 1: {}, 2: {} }, calc = null, tab = MAIN, opt = { who: false, sup: false }, ed = { 1: {}, 2: {} };
-let db = null, mode = 'load', busy = false, undo = false, loadSeq = 0, msgOpen = false, eOpen = false, multi = false, picked = new Set();
+let db = null, mode = 'load', busy = false, undo = false, loadSeq = 0, msgOpen = false, eOpen = false, multi = false, picked = new Set(), clrAsk = false;
 let space = '';
 const ls = { get: k => { try { return JSON.parse(localStorage.getItem('balju_' + space + '_' + k)); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem('balju_' + space + '_' + k) : localStorage.setItem('balju_' + space + '_' + k, JSON.stringify(v)); } catch {} } };
 const limit = p => Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('시간 초과')), 10000))]);
@@ -277,13 +278,18 @@ function recalc() {
   if (calc) for (const l of calc.lines) if (ed[round][l.k]) Object.assign(l, ed[round][l.k]);
   render();
 }
+function clearFiles(k) {
+  if (busy) return;
+  if (k) delete slot[round][k]; else slot[round] = {};
+  ed[round] = {}; clrAsk = multi = false; picked = new Set(); recalc(); toast(k ? `${k === 'S' ? '집계표' : '현황표'}를 뺐습니다` : `${round}차에 올린 파일을 모두 지웠습니다`);
+}
 async function addFiles(list) {
   if (typeof XLSX === 'undefined') return toast('엑셀 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요', 5000);
   for (const f of list) try {
     const buf = await f.arrayBuffer(), wb = XLSX.read(buf, { type: 'array' }); let p = null;
     for (const n of wb.SheetNames) if (p = parseSheet(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }))) break;
     if (!p) { toast(`${f.name}: 집계표(재고부족 열)나 현황표(거래처·수량 열)가 아닙니다`, 6000); continue; }
-    ed[round] = {}; slot[round][p.kind] = { file: f.name, rows: p.rows, sig: JSON.stringify(p.rows) };
+    clrAsk = false; ed[round] = {}; slot[round][p.kind] = { file: f.name, rows: p.rows, sig: JSON.stringify(p.rows) };
   } catch { toast(`${f.name}: 파일을 읽지 못했습니다`, 5000); }
   recalc();
 }
@@ -300,7 +306,9 @@ function render() {
   $('store').textContent = { load: '저장된 발주를 확인하는 중입니다.', db: '확정한 발주는 계정에 저장되어 다른 PC와 폰에서도 이어집니다.', local: '확정한 발주는 이 기기에만 저장됩니다. 1차와 2차를 같은 기기에서 작업하세요.', err: '계정 저장소에 연결하지 못했습니다. 인터넷을 확인하고 새로고침해 주세요.' }[mode];
   const f = slot[round], R = rec[round];
   $('dropNote').textContent = round === 1 ? '두 파일은 자동으로 구분합니다' : '새벽에 다시 뽑은 두 파일을 넣으면 1차보다 늘어난 수량만 계산합니다';
-  for (const [k, id, n] of [['S', 'sS', '집계표'], ['D', 'sD', '현황표']]) { $(id).className = 'slot' + (f[k] ? ' ok' : ''); $(id).innerHTML = `<b>${n}</b> ${f[k] ? `${f[k].rows.length}줄<div class="muted">${esc(f[k].file)}</div>` : '<span class="muted">아직 없음</span>'}`; }
+  for (const [k, id, n] of [['S', 'sS', '집계표'], ['D', 'sD', '현황표']]) { $(id).className = 'slot' + (f[k] ? ' ok' : ''); $(id).innerHTML = `<b>${n}</b> ${f[k] ? `${f[k].rows.length}줄<div class="row sp"><span class="muted" style="flex:1">${esc(f[k].file)}</span><button class="btn s" data-x="${k}" aria-label="${n} 빼기">빼기</button></div>` : '<span class="muted">아직 없음</span>'}`; }
+  const edits = Object.keys(ed[round]).length;
+  $('clr').innerHTML = !f.S && !f.D ? '' : clrAsk ? `<div class="warn"><b>${round}차에 올린 파일을 지울까요?</b>손으로 고친 수량 ${edits}개도 함께 지워집니다. 확정한 발주는 그대로 남습니다.<div class="row" style="margin-top:8px"><button class="btn s" id="clrY">지우기</button><button class="btn s" id="clrN">그대로 두기</button></div></div>` : `<div class="row" style="margin-top:10px"><button class="btn s" id="clrGo">올린 파일 모두 지우기</button><span class="muted">확정한 발주는 지워지지 않습니다</span></div>`;
   let w = '';
   if (R && !calc) w += '<div class="warn"><b>확정하지 않은 매입처를 이어서 하려면 집계표와 현황표를 다시 올려 주세요</b>이미 확정한 매입처는 아래에서 바로 볼 수 있습니다.</div>';
   if (round === 2 && !rec[1] && mode !== 'load') w += '<div class="warn"><b>1차에 확정한 매입처가 없어 모든 매입처의 부족분 전체가 나옵니다</b>1차 주문을 이미 넣었다면 1차 칸에서 먼저 확정해 주세요. 지금이 첫 취합이고 나중에 한 번 더 취합한다면 1차 칸에서 작업해 주세요.</div>';
@@ -472,7 +480,7 @@ async function copy() {
   try { await navigator.clipboard.writeText(t); toast(`${tab} 발주서를 복사했습니다`); }
   catch { $('msgBox').open = true; const s = getSelection(), g = document.createRange(); g.selectNodeContents($('msg')); s.removeAllRanges(); s.addRange(g); toast('문구를 선택해 두었습니다. Ctrl+C로 복사하세요', 5000); }
 }
-document.querySelector('.steps').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy) { round = +b.dataset.r; undo = multi = false; recalc(); } });
+document.querySelector('.steps').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy) { round = +b.dataset.r; undo = multi = clrAsk = false; recalc(); } });
 $('date').addEventListener('change', e => { if (!e.target.value || busy) { e.target.value = date; return; } date = e.target.value; slot = { 1: {}, 2: {} }; ed = { 1: {}, 2: {} }; loadDay(); });
 $('cfgQ').addEventListener('input', renderCfg);
 $('fIn').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
@@ -481,8 +489,9 @@ for (const t of ['dragleave', 'drop']) $('drop').addEventListener(t, e => { e.pr
 $('drop').addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.x) { clearFiles(b.dataset.x); return; }
   if (b.dataset.t !== undefined) { undo = multi = false; tab = b.dataset.t; renderOut(); }
-  else ({ ok: () => confirmRound([tab]), okAll: () => { multi = true; picked = new Set(); renderOut(); }, mNo: () => { multi = false; renderOut(); }, mOk: () => confirmRound([...picked]), pAll: () => { picked = new Set(openGroups()); renderOut(); }, pNone: () => { picked = new Set(); renderOut(); }, xls: () => saveXls(), xone: () => saveXls(tab), xunk: () => saveXls('?'), ctab: copyTable, eopen: () => { eOpen = !eOpen; renderOut(); }, copy, undo: () => { undo = true; renderOut(); }, undoN: () => { undo = false; renderOut(); }, undoY: undoRound })[b.id]?.();
+  else ({ ok: () => confirmRound([tab]), okAll: () => { multi = true; picked = new Set(); renderOut(); }, mNo: () => { multi = false; renderOut(); }, mOk: () => confirmRound([...picked]), pAll: () => { picked = new Set(openGroups()); renderOut(); }, pNone: () => { picked = new Set(); renderOut(); }, xls: () => saveXls(), xone: () => saveXls(tab), xunk: () => saveXls('?'), clrGo: () => { if (Object.keys(ed[round]).length) { clrAsk = true; render(); } else clearFiles(); }, clrY: () => clearFiles(), clrN: () => { clrAsk = false; render(); }, ctab: copyTable, eopen: () => { eOpen = !eOpen; renderOut(); }, copy, undo: () => { undo = true; renderOut(); }, undoN: () => { undo = false; renderOut(); }, undoY: undoRound })[b.id]?.();
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'msgBox') msgOpen = e.target.open; if (e.target.id === 'cfgCard') renderCfg(); }, true);
 document.addEventListener('change', e => {
