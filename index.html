@@ -104,7 +104,7 @@ td input.q{width:84px;text-align:right;font-weight:700}td input.p{width:100%;min
 .who{font-size:13px;color:var(--sub)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0 0}
 .bar{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);margin:14px -16px -16px;padding:12px 16px;border-radius:0 0 14px 14px}
-.sc{overflow-x:auto}.o{width:100%}.o th,.o tr.h,.o .x{user-select:none;-webkit-user-select:none}
+.sc{overflow-x:auto}.o{width:100%}.o th,.o tr.h,.o .x,.o .st{user-select:none;-webkit-user-select:none}.o .st{color:var(--sub);white-space:nowrap}.o td.mi{color:var(--w);font-weight:700}
 .o .c{font-size:17px;user-select:text;-webkit-user-select:text;cursor:text}.o .c.n{font-weight:900}.o td.u{white-space:nowrap}.o .x{color:var(--sub);font-size:13px}.o th.x,.o td.x:first-of-type{border-left:1px solid var(--line)}
 .o tr.z .c{opacity:.4;text-decoration:line-through}.o td input.p{min-width:120px;width:150px}
 .o:not(.e) .x{display:none}.o input::selection{background:transparent;color:inherit}
@@ -317,8 +317,8 @@ function render() {
   $('overCard').innerHTML = ov.length ? `<h2>1차에 더 주문한 품목</h2><p class="muted">1차 발주 뒤 주문이 줄거나 취소되었습니다. 매입처에 취소가 필요한지 확인하세요.</p><table><thead><tr><th>발주처</th><th>품목</th><th class="n">1차 발주</th><th class="n">현재 필요</th><th class="n">남는 수량</th></tr></thead><tbody>${ov.map(o => `<tr>${cell('발주처', esc(o.group))}${cell('품목', esc(o.name))}${cell('1차 발주', o.prev, 'n')}${cell('현재 필요', o.need, 'n')}${cell('남는 수량', `<b>${r3(o.prev - o.need)}${esc(o.unit)}</b>`, 'n')}</tr>`).join('')}</tbody></table>` : '';
 }
 const pcs = l => l.pieces && l.pieces.filter(p => p.q > 0).length > 1 ? l.pieces.filter(p => p.q > 0).map(p => p.q + (l.unit || '개')).join(', ') : '';
-const cells = (l, det) => `<td class="c nm">${esc(cleanName(l.name))}</td><td class="c n">${l.qty}</td><td class="c u">${esc(l.unit || '개')}</td>${det ? `<td class="c d">${esc(pcs(l))}</td>` : ''}`;
-const heads = det => `<th>품명</th><th class="n">주문수량</th><th>단위</th>${det ? '<th>세부 수량</th>' : ''}`;
+const cells = (l, det) => `<td class="c nm">${esc(cleanName(l.name))}</td><td class="c n">${l.qty}</td><td class="c u">${esc(l.unit || '개')}</td>${det ? `<td class="c d">${esc(pcs(l))}</td>` : ''}<td class="st n${l.stock < 0 ? ' mi' : ''}">${l.stock ?? ''}</td>`;
+const heads = det => `<th>품명</th><th class="n">주문수량</th><th>단위</th>${det ? '<th>세부 수량</th>' : ''}<th class="st n">전일재고</th>`;
 const COPYROW = ed => `<div class="row sp" style="margin-bottom:8px"><span class="muted">품명부터 단위까지 마우스로 긁어 복사하거나 버튼을 누르세요</span><div class="row">${ed ? `<button class="btn s" id="eopen" aria-pressed="${eOpen}">${eOpen ? '수정 칸 닫기' : '수량 고치기'}</button>` : ''}<button class="btn s" id="ctab">이 표 전체 복사</button></div></div>`;
 const isDone = g => !!rec[round]?.done.includes(g);
 /* 확정 전 품목: 이미 확정한 발주에 들어간 품목은 매입처를 바꿔도 다시 나오지 않는다 */
@@ -364,7 +364,7 @@ function renderOut() {
     const det = !pick && L.some(l => l.pieces);
     h += COPYROW(!pick) + `<div class="sc"><table class="o${pick || eOpen ? ' e' : ''}"><thead><tr>${heads(det)}<th class="x">${pick ? '발주처' : '수량 고치기'}</th><th class="x">참고</th></tr></thead><tbody>`;
     for (const l of L) {
-      if (l.sup !== sup) { sup = l.sup; h += `<tr class="h"><td colspan="${(det ? 4 : 3) + (pick || eOpen ? 2 : 0)}">${esc(tab === '?' ? (sup ? sup + ' (리스트에 없음)' : '집계표에 매입처가 비어 있음') : sup || '매입처 미지정')}</td></tr>`; }
+      if (l.sup !== sup) { sup = l.sup; h += `<tr class="h"><td colspan="${(det ? 5 : 4) + (pick || eOpen ? 2 : 0)}">${esc(tab === '?' ? (sup ? sup + ' (리스트에 없음)' : '집계표에 매입처가 비어 있음') : sup || '매입처 미지정')}</td></tr>`; }
       const id = lines.indexOf(l), who = l.pieces?.filter(p => p.c).map(p => `${p.c} ${p.q}`).join(', '), nm = esc(l.name);
       const edit = pick ? `<select data-i="${esc(l.k)}" aria-label="${nm} 발주처">${opts(l.group, l.sup)}</select>` : l.pieces ? `<input class="p" data-p="${id}" value="${l.pieces.map(p => p.q).join(', ')}" aria-label="${nm} 세부 수량">` : `<input class="q" inputmode="decimal" data-q="${id}" value="${l.qty}" aria-label="${nm} 주문수량">`;
       h += `<tr data-row id="r${id}" class="${l.qty ? '' : 'z'}">${cells(l, det)}<td class="x">${edit}</td><td class="x">거래처 주문 ${l.demand} · 재고 ${l.stock}${two ? ` · 1차 발주 ${l.prev}` : ''}${box(l.qty, l)}${who || pick ? `<div class="who">${esc(who || l.cs.join(', '))}</div>` : ''}${l.notes.length ? `<div>비고 ${esc(l.notes.join(', '))}</div>` : ''}${l.flags.map(x => `<span class="tag">${esc(x)}</span>`).join('')}</td></tr>`;
