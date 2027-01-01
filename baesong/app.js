@@ -20,8 +20,8 @@ const spBtns=(cur,attr)=>Object.entries(SP).map(([k,v])=>`<button type="button" 
 // ---------- 서버 저장
 const toCust=r=>({id:r.id,n:r.name,a:r.addr,p:r.phone,lat:r.lat,lng:r.lng,x:r.approx,speed:r.speed});
 const fromCust=c=>({id:c.id,name:c.n,addr:c.a||'',phone:c.p||'',lat:c.lat,lng:c.lng,approx:!!c.x,speed:c.speed||'normal',updated_at:new Date().toISOString()});
-const toCourse=r=>({id:r.id,name:r.name,color:r.color,sort:r.sort,stops:r.stops||[],driver:r.driver_id});
-const fromCourse=(k,i)=>({id:k.id,name:k.name,color:k.color,sort:i,stops:k.stops,driver_id:k.driver||null,updated_at:new Date().toISOString()});
+const toCourse=r=>({id:r.id,name:r.name,color:r.color,sort:r.sort,stops:r.stops||[],driver:r.driver_id,first:r.first_id,last:r.last_id});
+const fromCourse=(k,i)=>({id:k.id,name:k.name,color:k.color,sort:i,stops:k.stops,driver_id:k.driver||null,first_id:k.first||null,last_id:k.last||null,updated_at:new Date().toISOString()});
 const ok=r=>{if(r.error)throw r.error;return r.data};
 async function load(){
   const [c,k,s,m]=await Promise.all([DB.from('route_customers').select('*').order('name').limit(5000),DB.from('route_courses').select('*').order('sort'),DB.from('route_settings').select('*').eq('id',1).maybeSingle(),DB.from('route_members').select('user_id,name,login_id,role').order('name')]).then(a=>a.map(ok));
@@ -58,11 +58,14 @@ const mins=m=>m>=60?`${Math.floor(m/60)}시간 ${m%60}분`:`${m}분`;
 function sumText(k){if(!k.stops.length)return'';const r=road(k);if(!r)return'';return r.wait?'도로 거리 계산 중':r.err?`어림 ${Core.rough(route(k)).toFixed(0)}km`:`${r.km.toFixed(1)}km · ${mins(r.min)}`}
 const nextColor=()=>COL.find(c=>!S.courses.some(k=>k.color===c))||COL[S.courses.length%COL.length];
 function newName(){let i=1;while(S.courses.some(k=>k.name===i+'코스'))i++;return i+'코스'}
-async function sortCourse(){const k=K(sel),list=stopsOf(k),P=Core.places(list,S.depot);let mat=null,note='';
+const ends=k=>[k.first,k.last].map(x=>x&&k.stops.includes(x)&&C(x)?.lat!=null?x:null);
+async function sortCourse(){const k=copyS(K(sel)),[first,last]=ends(k),list=stopsOf(k),P=Core.places(list,S.depot);let mat=null,note='';
   if(P.length>60)note=' (60곳이 넘어 어림 거리로 정리했습니다)';
   else if(P.length>1){toast('도로 거리를 재는 중입니다…');try{mat=(await api('matrix',{points:P.map(p=>({x:p.lng,y:p.lat}))})).matrix.map(r=>r.map(v=>v===null?null:v/1000))}catch(e){note=` (${why(e)}. 어림 거리로 정리했습니다)`}}
-  const now=K(k.id);if(!now||now.stops.join()!==k.stops.join())return;
-  const o=Core.order(list,S.depot,mat,pri).map(c=>c.id);change(()=>{const c=K(k.id);c.stops=[...o,...c.stops.filter(x=>C(x).lat===null)]},(mat?'도로 거리로 순서를 정리했습니다':'순서를 정리했습니다')+note)}
+  const now=K(k.id);if(!now||now.stops.join()!==k.stops.join()||ends(now).join()!==[first,last].join())return;
+  const best=Core.order(list,S.depot,mat,pri,first,last),o=best.map(c=>c.id),a=Core.total(list,S.depot,mat),z=Core.total(best,S.depot,mat),rest=k.stops.filter(x=>C(x).lat===null);
+  if(o.join()===stopsOf(k).map(c=>c.id).join())return toast('지금 순서가 가장 좋습니다. 약 '+z.toFixed(1)+'km'+note);
+  change(()=>{K(k.id).stops=[...o,...rest]},`추천 순서로 바꿨습니다. 약 ${a.toFixed(1)}km → ${z.toFixed(1)}km${note}`)}
 
 // ---------- 왼쪽 화면
 function draw(){side();flagsDraw();lines();legend()}
@@ -87,9 +90,11 @@ function nav(k){const ls=kakaoLinks(k);return ls.length?`<div class="acts">${ls.
 function inner(k){const r=k.stops.length?road(k):null,dis=n=>k.stops.length<n?'disabled':'';
   return `<div class="cin"><div class="row"><input id="kname" aria-label="코스 이름" value="${esc(k.name)}" maxlength="20"><select id="kdriver" aria-label="담당 기사"><option value="">기사 미정</option>${drivers.map(d=>`<option value="${d.user_id}" ${d.user_id===k.driver?'selected':''}>${esc(d.name)} 기사</option>`).join('')}</select></div>
   ${r?.err?`<p class="hint warn">${esc(r.err)}. 지금 거리는 직선으로 어림한 값입니다.</p>`:''}
-  <div class="acts"><button data-a="sort" ${dis(2)}>순서 자동 정리</button><button data-a="copy" ${dis(1)}>기사용 복사</button><button data-a="clear" ${dis(1)}>비우기</button><button data-a="delk">코스 삭제</button></div>
-  <label class="opt"><input type="checkbox" id="pri" ${pri?'checked':''}>긴급은 먼저, 천천히는 나중에 들르기</label>${nav(k)}
-  <ol>${k.stops.map((id,i)=>{const c=C(id);return `<li class="stop" draggable="true" data-i="${i}"><span class="num">${i+1}</span><button class="nm" data-a="fly" data-c="${esc(id)}">${esc(c.n)}<small${c.lat===null?' class="warn"':''}>${c.lat===null?'지도 위치 없음':esc(c.a)}</small></button><button class="fb" data-a="cycle" data-c="${esc(id)}" title="깃발 바꾸기: 지금 ${SP[c.speed][0]}" aria-label="깃발 바꾸기, 지금 ${SP[c.speed][0]}">${svg(c.speed,'','#30363f',22)}</button><button class="mini" data-a="up" data-i="${i}" aria-label="위로" ${i?'':'disabled'}>▲</button><button class="mini" data-a="down" data-i="${i}" aria-label="아래로" ${i<k.stops.length-1?'':'disabled'}>▼</button><button class="mini" data-a="out" data-c="${esc(id)}" aria-label="코스에서 빼기">✕</button></li>`}).join('')||'<li class="hint">아직 담긴 업체가 없습니다.</li>'}</ol></div>`}
+  <div class="acts"><button data-a="copy" ${dis(1)}>기사용 복사</button><button data-a="clear" ${dis(1)}>비우기</button><button data-a="delk">코스 삭제</button></div>
+  ${k.stops.length>1?ladder(k):''}<label class="opt"><input type="checkbox" id="pri" ${pri?'checked':''}>긴급은 먼저, 천천히는 나중에 들르기</label>${nav(k)}
+  <ol>${k.stops.map((id,i)=>{const c=C(id);return `<li class="stop" draggable="true" data-i="${i}"><span class="num">${i+1}</span><button class="nm" data-a="fly" data-c="${esc(id)}">${id===ends(k)[0]?'<em>첫</em>':id===ends(k)[1]?'<em>끝</em>':''}${esc(c.n)}<small${c.lat===null?' class="warn"':''}>${c.lat===null?'지도 위치 없음':esc(c.a)}</small></button><button class="fb" data-a="cycle" data-c="${esc(id)}" title="깃발 바꾸기: 지금 ${SP[c.speed][0]}" aria-label="깃발 바꾸기, 지금 ${SP[c.speed][0]}">${svg(c.speed,'','#30363f',22)}</button><button class="mini" data-a="up" data-i="${i}" aria-label="위로" ${i?'':'disabled'}>▲</button><button class="mini" data-a="down" data-i="${i}" aria-label="아래로" ${i<k.stops.length-1?'':'disabled'}>▼</button><button class="mini" data-a="out" data-c="${esc(id)}" aria-label="코스에서 빼기">✕</button></li>`}).join('')||'<li class="hint">아직 담긴 업체가 없습니다.</li>'}</ol></div>`}
+function ladder(k){const[f,l]=ends(k),opt=(cur,no,t)=>`<option value="">${t}</option>`+k.stops.map(C).filter(c=>c.lat!==null).map(c=>`<option value="${esc(c.id)}" ${c.id===cur?'selected':''} ${c.id===no?'disabled':''}>${esc(c.n)}</option>`).join('');
+  return `<div class="ends"><label for="k-f">첫 업체</label><select id="k-f">${opt(f,l,'알아서 추천')}</select><label for="k-l">마지막 업체</label><select id="k-l">${opt(l,f,'알아서 추천')}</select><button class="go" data-a="sort">순서 추천받기</button></div>`}
 function driverHTML(){if(!S.courses.length)return'<p class="hint">아직 배정된 코스가 없습니다. 사장님께 확인해 주세요.</p>';
   return S.courses.map(k=>`<section style="--c:${k.color};margin-bottom:22px"><div class="row"><span class="dot"></span><b style="font-size:19px">${esc(k.name)}</b></div><p class="sum"><b>${k.stops.length}곳</b> ${sumText(k)}</p>${nav(k)}
   <ol>${k.stops.map((id,i)=>{const c=C(id),tel=c.p.replace(/[^\d+]/g,'');return `<li class="stop"><span class="num">${i+1}</span>${svg(c.speed,'','#30363f',22)}<button class="nm" data-a="fly" data-c="${esc(id)}">${esc(c.n)}<small>${esc(c.a)}</small></button>${tel?`<a href="tel:${tel}">전화</a>`:''}${c.lat!==null?`<a target="_blank" rel="noopener" href="https://map.kakao.com/link/to/${linkPt(c)}">안내</a>`:''}</li>`}).join('')}</ol></section>`).join('')}
@@ -125,7 +130,8 @@ for(const t of['course','cust'])$('#tab-'+t).onclick=()=>{tab=t;side();$('#body'
 const B=$('#body'),li=e=>e.target.closest?.('.stop');let from=null;
 B.addEventListener('input',e=>{if(e.target.id==='q'&&!e.isComposing){q=e.target.value;side()}});
 B.addEventListener('compositionend',e=>{if(e.target.id==='q'){q=e.target.value;side()}});
-B.addEventListener('change',e=>{const t=e.target;if(t.id==='kname'){const v=t.value.trim();t.value=v;if(v)change(()=>K(sel).name=v);else{t.value=K(sel).name}}if(t.id==='kdriver')change(()=>K(sel).driver=t.value||null);if(t.id==='pri')pri=t.checked});
+B.addEventListener('change',e=>{const t=e.target;if(t.id==='kname'){const v=t.value.trim();t.value=v;if(v)change(()=>K(sel).name=v);else{t.value=K(sel).name}}if(t.id==='kdriver')change(()=>K(sel).driver=t.value||null);if(t.id==='pri')pri=t.checked;
+  if(t.id==='k-f'||t.id==='k-l'){change(()=>K(sel)[t.id==='k-f'?'first':'last']=t.value||null);if(ends(K(sel)).every(Boolean))sortCourse()}});
 B.addEventListener('dragstart',e=>{const l=li(e);if(l&&admin){from=+l.dataset.i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','')}});
 B.addEventListener('dragover',e=>{const l=li(e);if(l&&from!==null){e.preventDefault();B.querySelectorAll('.over').forEach(x=>x.classList.remove('over'));l.classList.add('over')}});
 B.addEventListener('drop',e=>{const l=li(e);if(l&&from!==null){e.preventDefault();const to=+l.dataset.i,f=from;if(to!==f)change(()=>{const s=K(sel).stops,[x]=s.splice(f,1);s.splice(to>f?to-1:to,0,x)})}from=null});
@@ -134,7 +140,7 @@ B.addEventListener('dragend',()=>{from=null;B.querySelectorAll('.over').forEach(
 // ---------- 창
 const dlg=$('#dlg');function box(h){dlg.innerHTML=h;if(!dlg.open)dlg.showModal();dlg.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>dlg.close())}
 function autoBox(){const has=S.cust.filter(c=>c.lat!==null),far=has.filter(isFar),free=has.filter(c=>!owner(c.id));
-  box(`<h2>자동으로 나누기</h2><p style="margin:0">가까운 업체끼리 묶습니다. 나눈 뒤 코스마다 "순서 자동 정리"를 누르면 도로 거리로 순서를 다시 잡습니다.</p>
+  box(`<h2>자동으로 나누기</h2><p style="margin:0">가까운 업체끼리 묶습니다. 나눈 뒤 코스를 열어 "순서 추천받기"를 누르면 도로 거리로 순서를 다시 잡습니다.</p>
   <label for="a-n">차량(코스) 수</label><input id="a-n" type="number" inputmode="numeric" min="1" max="12" value="${Math.max(1,Math.min(12,S.courses.length||3))}"><label>대상</label>
   <label class="opt"><input type="radio" name="w" id="w-all" checked>전체 ${has.length}곳을 새로 나누기 (지금 코스는 지워짐)</label>
   <label class="opt"><input type="radio" name="w" id="w-free" ${free.length?'':'disabled'}>미배정 ${free.length}곳만 새 코스로 나누기</label>
