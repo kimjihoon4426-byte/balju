@@ -170,7 +170,7 @@ function importFile(){const i=document.createElement('input');i.type='file';i.ac
     change(()=>{S.cust=c.map(x=>({id:x.id,n:x.n.slice(0,80),a:x.a||'',p:x.p||'',lat:num(x.lng)===null?null:num(x.lat),lng:num(x.lat)===null?null:num(x.lng),x:!!x.x,speed:SP[x.speed]?x.speed:'normal'}));
       S.courses=(j.courses||[]).map((k,n)=>({id:String(k.id),name:String(k.name).slice(0,30),color:/^#[0-9a-f]{6}$/i.test(k.color)?k.color:COL[n%12],sort:n,stops:(k.stops||[]).filter(x=>ids.has(x)),driver:null}));
       if(!S.courses.length)S.courses=[1,2,3].map(n=>({id:uid()+n,name:n+'코스',color:COL[n-1],sort:n-1,stops:[],driver:null}));if(j.depot&&Number.isFinite(j.depot.lat)&&Number.isFinite(j.depot.lng))S.depot=j.depot},`거래처 ${c.length}곳을 불러왔습니다`);fitAll()};i.click()}
-$('#menu').onclick=()=>{box(`<h2>메뉴</h2>${admin?`<div class="row" style="flex-wrap:wrap"><button id="m-l">기본 거래처 목록</button><button id="m-d">기사님 계정</button><button id="m-k">카카오 지도 키</button><button id="m-b">백업 저장</button></div>`:''}<div class="end"><button class="left" id="m-o">로그아웃</button><button data-close>닫기</button></div>`);
+$('#menu').onclick=()=>{box(`<h2>메뉴</h2>${admin?`<div class="row" style="flex-wrap:wrap"><button id="m-l">기본 거래처 목록</button><button id="m-d">기사님 계정</button><button id="m-k">카카오 지도 키</button><button id="m-b">백업 저장</button></div>`:''}${isApp()?'':'<div class="row" style="margin-top:8px"><button data-app>앱으로 설치</button></div>'}<div class="end"><button class="left" id="m-o">로그아웃</button><button data-close>닫기</button></div>`);
   $('#m-o').onclick=async()=>{await queue;await DB.auth.signOut({scope:'local'});location.reload()};if(!admin)return;$('#m-l').onclick=baseBox;$('#m-d').onclick=driverBox;$('#m-k').onclick=keyBox;
   $('#m-b').onclick=()=>{const a=document.createElement('a'),d=new Date();a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download=`배송코스_${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}};
 async function baseBox(){const r=await DB.from('route_base').select('customers,saved_at').eq('id',1).maybeSingle();if(r.error)return toast('기본 목록을 불러오지 못했습니다');const L=r.data?.customers||[],now=new Set(S.cust.map(c=>c.id)),ids=new Set(L.map(c=>c.id)),gone=L.filter(c=>!now.has(c.id)).length,add=S.cust.filter(c=>!ids.has(c.id)).length;
@@ -226,6 +226,14 @@ function mapStart(){if(!jsKey)return noMap('카카오 지도 키를 넣으면 �
     const near=()=>$('#map').classList.toggle('near',map.getLevel()<=4);kakao.maps.event.addListener(map,'zoom_changed',near);
     kakao.maps.event.addListener(map,'click',e=>{if(pick)pick.ok({lat:+e.latLng.getLat().toFixed(6),lng:+e.latLng.getLng().toFixed(6)});else closePop()});
     new ResizeObserver(()=>map.relayout()).observe($('#map'));draw();fitAll()});document.head.append(s)}
+
+// ---------- 앱 설치
+let ask=null;const isApp=()=>matchMedia('(display-mode:standalone)').matches||navigator.standalone===true;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e});addEventListener('appinstalled',()=>{ask=null;$('#l-app').hidden=true;dlg.close();toast('앱을 설치했습니다. 홈 화면에서 여세요.')});
+$('#l-app').hidden=isApp();
+document.addEventListener('click',async e=>{if(!e.target.closest('[data-app]'))return;if(ask){const a=ask;ask=null;a.prompt();return}
+  const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua)||(/Mac/.test(ua)&&navigator.maxTouchPoints>1),kk=/KAKAOTALK|NAVER\(/i.test(ua);
+  box(`<h2>앱으로 설치</h2>${kk?`<p>지금은 카카오톡이나 네이버 안에서 열려 있어 설치할 수 없습니다. 이 주소를 <b>${ios?'사파리':'크롬'}</b>에서 열어 주세요.</p><p style="user-select:all">${esc(location.href)}</p>`:ios?'<ol style="list-style:decimal;padding-left:22px"><li><b>사파리</b>에서 이 화면을 엽니다.</li><li>공유 버튼(네모에 위쪽 화살표)을 누릅니다.</li><li><b>홈 화면에 추가</b>를 누르고 <b>추가</b>를 누릅니다.</li></ol>':'<ol style="list-style:decimal;padding-left:22px"><li><b>크롬</b>에서 이 화면을 엽니다.</li><li>오른쪽 위 <b>⋮</b> 메뉴를 누릅니다.</li><li><b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 누릅니다.</li></ol>'}<div class="end"><button data-close>닫기</button></div>`)});
 
 // ---------- 로그인
 async function start(u){
