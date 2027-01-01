@@ -9,6 +9,13 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const HUB={lat:35.868,lng:128.6},isFar=c=>km(c,HUB)>30;
 let S={cust:[],courses:[],depot:null},base=null,drivers=[],admin=false,jsKey='',me=null;
 let tab='course',sel=null,q='',filt='all',past=[],pick=null,brush=null,map=null,pop=null,flags=new Map(),linesOn=[],homeO=null,hit=null,state='ok',roads=new Map(),pri=true;
+const GD='기존국대',VK='baesong-view';
+// 기존국대 보이기/가리기는 기기마다 따로 기억한다. 코스에 담긴 업체는 가려도 항상 보인다.
+let view={off:false,hid:[]};try{const v=JSON.parse(localStorage.getItem(VK));if(v&&Array.isArray(v.hid))view={off:!!v.off,hid:v.hid}}catch{}
+const shown=c=>!view.off&&!view.hid.includes(c.id),vis=c=>!c.grp||shown(c)||!!owner(c.id),gd=()=>S.cust.filter(c=>c.grp);
+function setView(fn){fn();try{localStorage.setItem(VK,JSON.stringify(view))}catch{}closePop();draw()}
+function viewAll(on){setView(()=>view={off:!on,hid:[]})}
+function viewOne(id,on){setView(()=>{if(view.off)view={off:false,hid:gd().map(c=>c.id)};view.hid=view.hid.filter(x=>x!==id);if(!on)view.hid.push(id);if(gd().every(c=>view.hid.includes(c.id)))view={off:true,hid:[]}})}
 const copyS=x=>JSON.parse(JSON.stringify(x));
 
 // ---------- 깃발
@@ -18,8 +25,8 @@ function svg(sp,n='',c='#30363f',w=28){const f=SP[sp]?.[1]||SP.normal[1];
 const spBtns=(cur,attr)=>Object.entries(SP).map(([k,v])=>`<button type="button" ${attr(k)} aria-pressed="${k===cur}">${svg(k,'','#30363f',19)}${v[0]}</button>`).join('');
 
 // ---------- 서버 저장
-const toCust=r=>({id:r.id,n:r.name,a:r.addr,p:r.phone,lat:r.lat,lng:r.lng,x:r.approx,speed:r.speed});
-const fromCust=c=>({id:c.id,name:c.n,addr:c.a||'',phone:c.p||'',lat:c.lat,lng:c.lng,approx:!!c.x,speed:c.speed||'normal',updated_at:new Date().toISOString()});
+const toCust=r=>({id:r.id,n:r.name,a:r.addr,p:r.phone,lat:r.lat,lng:r.lng,x:r.approx,speed:r.speed,grp:r.grp||''});
+const fromCust=c=>({id:c.id,name:c.n,addr:c.a||'',phone:c.p||'',lat:c.lat,lng:c.lng,approx:!!c.x,speed:c.speed||'normal',grp:c.grp||'',updated_at:new Date().toISOString()});
 const toCourse=r=>({id:r.id,name:r.name,color:r.color,sort:r.sort,stops:r.stops||[],driver:r.driver_id,first:r.first_id,last:r.last_id});
 const fromCourse=(k,i)=>({id:k.id,name:k.name,color:k.color,sort:i,stops:k.stops,driver_id:k.driver||null,first_id:k.first||null,last_id:k.last||null,updated_at:new Date().toISOString()});
 const ok=r=>{if(r.error)throw r.error;return r.data};
@@ -72,18 +79,18 @@ function draw(){side();flagsDraw();lines();legend()}
 function foot(){$('#foot').innerHTML=state==='saving'?'저장 중…':state==='fail'?'<span class="warn">저장하지 못했습니다.</span> <button id="f-re">다시 저장</button>':admin?'저장됨':esc(me?.name||'');if($('#f-re'))$('#f-re').onclick=save}
 function side(){
   for(const t of['course','cust'])$('#tab-'+t).setAttribute('aria-selected',tab===t);
-  $('.tabs').hidden=$('#undo').hidden=!admin;$('#tab-cust').textContent='거래처 '+S.cust.length;$('#undo').disabled=!past.length;
+  $('.tabs').hidden=$('#undo').hidden=!admin;$('#tab-cust').textContent='거래처 '+S.cust.filter(c=>!c.grp).length+(gd().length?' + '+gd().length:'');$('#undo').disabled=!past.length;
   const ae=document.activeElement;if(ae?.id==='kname'&&ae.value!==K(sel)?.name)return;
   const b=$('#body'),top=b.scrollTop,foc=ae?.id==='q';
-  b.innerHTML=admin?(tab==='course'?courseHTML():custHTML()):driverHTML();b.scrollTop=top;
+  b.innerHTML=admin?(tab==='course'?courseHTML():custHTML()):driverHTML();document.querySelectorAll('[data-some]').forEach(x=>x.indeterminate=true);b.scrollTop=top;
   if(foc){const i=$('#q');i?.focus();i?.setSelectionRange(q.length,q.length)}foot()}
 function setup(){
   if(!S.cust.length)return `<div class="setup"><b>거래처 자료를 넣어 주세요</b><br>받으신 거래처 자료 파일이나, 예전 앱에서 저장한 백업 파일을 고르면 됩니다.<div class="row"><button class="go" data-a="import">파일 불러오기</button><button data-a="addc">직접 추가</button></div></div>`;
   return ''}
-function courseHTML(){const free=S.cust.filter(c=>!owner(c.id)),cur=K(sel);
+function courseHTML(){const free=S.cust.filter(c=>!owner(c.id)&&vis(c)),cur=K(sel);
   return setup()+`<div class="row"><button class="go grow" data-a="auto">자동으로 나누기</button><button data-a="addk">+ 코스</button></div>
   <div class="depot"><b>${S.depot?'출발지: '+esc(S.depot.n):'출발지가 아직 없습니다'}</b><button data-a="depot">${S.depot?'바꾸기':'출발지 정하기'}</button></div>
-  <p class="hint">${cur?`지도에서 깃발을 누르면 <b>${esc(cur.name)}</b>에 담기고, 다시 누르면 빠집니다.`:'코스를 고르면 깃발을 눌러 담을 수 있습니다.'}</p>`+
+  ${gdBar(true)}<p class="hint">${cur?`지도에서 깃발을 누르면 <b>${esc(cur.name)}</b>에 담기고, 다시 누르면 빠집니다.`:'코스를 고르면 깃발을 눌러 담을 수 있습니다.'}</p>`+
   S.courses.map(k=>{const on=k.id===sel,n=k.stops.length,t=sumText(k);return `<section class="course${on?' on':''}" style="--c:${k.color}"><button class="chead" data-a="sel" data-k="${esc(k.id)}" aria-expanded="${on}"><span class="dot"></span><b>${esc(k.name)}</b><span>${n}곳${t?' · '+t:''}</span></button>${on?inner(k):''}</section>`}).join('')+
   `<p class="hint">미배정 ${free.length}곳 <button data-a="showfree" style="margin-left:6px">목록 보기</button></p>`}
 function nav(k){const ls=kakaoLinks(k);return ls.length?`<div class="acts">${ls.map((l,i)=>`<a class="btn" target="_blank" rel="noopener" href="${esc(l)}">카카오맵 길찾기${ls.length>1?' '+(i+1):''}</a>`).join('')}</div>`:''}
@@ -98,13 +105,15 @@ function ladder(k){const[f,l]=ends(k),opt=(cur,no,t)=>`<option value="">${t}</op
 function driverHTML(){if(!S.courses.length)return'<p class="hint">아직 배정된 코스가 없습니다. 사장님께 확인해 주세요.</p>';
   return S.courses.map(k=>`<section style="--c:${k.color};margin-bottom:22px"><div class="row"><span class="dot"></span><b style="font-size:19px">${esc(k.name)}</b></div><p class="sum"><b>${k.stops.length}곳</b> ${sumText(k)}</p>${nav(k)}
   <ol>${k.stops.map((id,i)=>{const c=C(id),tel=c.p.replace(/[^\d+]/g,'');return `<li class="stop"><span class="num">${i+1}</span>${svg(c.speed,'','#30363f',22)}<button class="nm" data-a="fly" data-c="${esc(id)}">${esc(c.n)}<small>${esc(c.a)}</small></button>${tel?`<a href="tel:${tel}">전화</a>`:''}${c.lat!==null?`<a target="_blank" rel="noopener" href="https://map.kakao.com/link/to/${linkPt(c)}">안내</a>`:''}</li>`}).join('')}</ol></section>`).join('')}
+function gdBar(pick){const n=gd().length;if(!n)return'';const v=gd().filter(shown).length;return `<div class="gd"><label><input type="checkbox" data-gd="all" ${v?'checked':''} ${v&&v<n?'data-some':''}>${GD} <small>${v}/${n}곳 보임</small></label>${pick?'<button data-a="gdlist">골라서 보기</button>':''}</div>`}
 const nofix=c=>c.lat===null||c.x;
-function custHTML(){const F={all:()=>1,free:c=>!owner(c.id),fix:nofix},z=s=>s.toLowerCase().replace(/\s/g,''),t=z(q);
-  const L=S.cust.filter(c=>F[filt](c)&&(!t||z(c.n+c.a+c.p).includes(t)));
+function custHTML(){const F={all:c=>!c.grp,gd:c=>!!c.grp,free:c=>!owner(c.id)&&vis(c),fix:nofix},z=s=>s.toLowerCase().replace(/\s/g,''),t=z(q);
+  const L=S.cust.filter(c=>(F[filt](c)||(t&&filt==='all'))&&(!t||z(c.n+c.a+c.p).includes(t)));
   const chip=(f,l)=>`<button data-a="filt" data-f="${f}" aria-pressed="${filt===f}">${l} ${S.cust.filter(F[f]).length}</button>`;
   return setup()+`<div class="row"><input id="q" class="grow" placeholder="업체명, 주소, 전화 찾기" aria-label="거래처 찾기" value="${esc(q)}"><button class="go" data-a="addc" style="flex:none;height:42px">+ 추가</button></div>
-  <div class="chips">${chip('all','전체')}${chip('free','미배정')}${chip('fix','위치 확인')}</div>${filt==='fix'&&S.cust.some(c=>nofix(c)&&c.a)?'<button data-a="geoall">주소로 위치 다시 찾기</button>':''}
-  <ul>${L.map(c=>{const k=owner(c.id);return `<li class="cust"><button class="fb" data-a="cycle" data-c="${esc(c.id)}" title="깃발 바꾸기" aria-label="깃발 바꾸기, 지금 ${SP[c.speed][0]}">${svg(c.speed,'','#30363f',22)}</button><button class="nm" data-a="fly" data-c="${esc(c.id)}">${esc(c.n)}<small>${esc(c.a||'주소 없음')}</small>${nofix(c)?`<small class="warn">${c.lat===null?'지도에 없음. 수정에서 위치를 정하세요':'위치가 대략적입니다. 확인하세요'}</small>`:''}</button>${k?`<span class="tag" style="--c:${k.color}">${esc(k.name)}</span>`:''}<button data-a="edit" data-c="${esc(c.id)}" style="flex:none;font-size:14px;padding:0 9px">수정</button><button class="mini" data-a="delc" data-c="${esc(c.id)}" aria-label="${esc(c.n)} 삭제">✕</button></li>`}).join('')||'<li class="hint">맞는 거래처가 없습니다.</li>'}</ul>`}
+  <div class="chips">${chip('all','기본')}${gd().length?chip('gd',GD):''}${chip('free','미배정')}${chip('fix','위치 확인')}</div>${filt==='fix'&&S.cust.some(c=>nofix(c)&&c.a)?'<button data-a="geoall">주소로 위치 다시 찾기</button>':''}
+  ${filt==='gd'?gdBar()+'<div class="acts"><button data-a="gdon">모두 보이기</button><button data-a="gdoff">모두 가리기</button></div>':''}
+  <ul>${L.map(c=>{const k=owner(c.id);return `<li class="cust">${filt==='gd'?`<input type="checkbox" class="ck" data-gd="${esc(c.id)}" ${vis(c)?'checked':''} ${k?'disabled title="코스에 담긴 업체는 항상 보입니다"':''} aria-label="${esc(c.n)} 지도에 보이기">`:''}<button class="fb" data-a="cycle" data-c="${esc(c.id)}" title="깃발 바꾸기" aria-label="깃발 바꾸기, 지금 ${SP[c.speed][0]}">${svg(c.speed,'','#30363f',22)}</button><button class="nm" data-a="fly" data-c="${esc(c.id)}">${esc(c.n)}<small>${c.grp&&filt!=='gd'?`<b class="gt">${esc(c.grp)}</b> `:''}${esc(c.a||'주소 없음')}</small>${nofix(c)?`<small class="warn">${c.lat===null?'지도에 없음. 수정에서 위치를 정하세요':'위치가 대략적입니다. 확인하세요'}</small>`:''}</button>${k?`<span class="tag" style="--c:${k.color}">${esc(k.name)}</span>`:''}<button data-a="edit" data-c="${esc(c.id)}" style="flex:none;font-size:14px;padding:0 9px">수정</button><button class="mini" data-a="delc" data-c="${esc(c.id)}" aria-label="${esc(c.n)} 삭제">✕</button></li>`}).join('')||'<li class="hint">맞는 거래처가 없습니다.</li>'}</ul>`}
 const linkPt=p=>encodeURIComponent(p.n.replace(/[,\/]/g,' ').slice(0,30))+','+p.lat+','+p.lng;
 function kakaoLinks(k){const p=route(k);if(!p.length)return[];if(p.length===1)return['https://map.kakao.com/link/to/'+linkPt(p[0])];const o=[];for(let i=0;i<p.length-1;i+=6)o.push('https://map.kakao.com/link/by/car/'+p.slice(i,i+7).map(linkPt).join('/'));return o}
 function sheet(k){const t=sumText(k);return `[${k.name}] ${k.stops.length}곳${t?' · '+t:''}\n`+(S.depot?`출발: ${S.depot.n}\n`:'')+k.stops.map((id,i)=>{const c=C(id);return `${i+1}. ${c.n}${c.speed!=='normal'?` (${SP[c.speed][0]})`:''}\n   ${c.a||'주소 없음'}${c.p?'\n   '+c.p:''}`}).join('\n')}
@@ -119,12 +128,14 @@ function act(e){const b=e.target.closest('[data-a]');if(!b)return;const d=b.data
   async sort(){b.disabled=true;await sortCourse();b.disabled=false},copy(){copy(sheet(K(sel)))},up(){swap(i,i-1)},down(){swap(i,i+1)},
   out(){change(()=>K(sel).stops=K(sel).stops.filter(x=>x!==d.c))},fly(){fly(d.c)},auto:autoBox,depot:depotBox,import:importFile,geoall,
   showfree(){tab='cust';filt='free';q='';side();$('#body').scrollTop=0},filt(){filt=d.f;side();$('#body').scrollTop=0},
+  gdlist(){tab='cust';filt='gd';q='';side();$('#body').scrollTop=0},gdon(){viewAll(true)},gdoff(){viewAll(false)},
   addc(){custBox()},edit(){closePop();custBox(C(d.c))},delc(){del(d.c)},
   cycle(){const o=Object.keys(SP),n=o[(o.indexOf(C(d.c).speed)+1)%3];change(()=>C(d.c).speed=n,`${C(d.c).n}: ${SP[n][0]}`)},
   speed(){change(()=>C(d.c).speed=d.s);info(at(placeKey(C(d.c))))},
   brush(){brush=brush===d.s?null:d.s;closePop();legend();bar()},popx(){closePop()},
   put(){const o=owner(d.c);change(()=>{S.courses.forEach(k=>k.stops=k.stops.filter(x=>x!==d.c));if(o?.id!==d.k)K(d.k).stops.push(d.c)});info(at(placeKey(C(d.c))))}})[d.a]?.()}
 document.addEventListener('click',act);
+document.addEventListener('change',e=>{const d=e.target.dataset?.gd;if(d)d==='all'?viewAll(e.target.checked):viewOne(d,e.target.checked)});
 function del(id){const n=C(id).n;closePop();change(()=>{S.cust=S.cust.filter(c=>c.id!==id);S.courses.forEach(k=>k.stops=k.stops.filter(x=>x!==id))},`${n} 삭제했습니다`)}
 for(const t of['course','cust'])$('#tab-'+t).onclick=()=>{tab=t;side();$('#body').scrollTop=0};$('#undo').onclick=undo;
 const B=$('#body'),li=e=>e.target.closest?.('.stop');let from=null;
@@ -139,8 +150,8 @@ B.addEventListener('dragend',()=>{from=null;B.querySelectorAll('.over').forEach(
 
 // ---------- 창
 const dlg=$('#dlg');function box(h){dlg.innerHTML=h;if(!dlg.open)dlg.showModal();dlg.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>dlg.close())}
-function autoBox(){const has=S.cust.filter(c=>c.lat!==null),far=has.filter(isFar),free=has.filter(c=>!owner(c.id));
-  box(`<h2>자동으로 나누기</h2><p style="margin:0">가까운 업체끼리 묶습니다. 나눈 뒤 코스를 열어 "순서 추천받기"를 누르면 도로 거리로 순서를 다시 잡습니다.</p>
+function autoBox(){const has=S.cust.filter(c=>c.lat!==null&&vis(c)),far=has.filter(isFar),free=has.filter(c=>!owner(c.id));
+  box(`<h2>자동으로 나누기</h2><p style="margin:0">지도에 보이는 업체만 가까운 곳끼리 묶습니다. 나눈 뒤 코스를 열어 "순서 추천받기"를 누르면 도로 거리로 순서를 다시 잡습니다.</p>
   <label for="a-n">차량(코스) 수</label><input id="a-n" type="number" inputmode="numeric" min="1" max="12" value="${Math.max(1,Math.min(12,S.courses.length||3))}"><label>대상</label>
   <label class="opt"><input type="radio" name="w" id="w-all" checked>전체 ${has.length}곳을 새로 나누기 (지금 코스는 지워짐)</label>
   <label class="opt"><input type="radio" name="w" id="w-free" ${free.length?'':'disabled'}>미배정 ${free.length}곳만 새 코스로 나누기</label>
@@ -152,13 +163,13 @@ const geo=a=>new Promise(r=>{if(!map)return r([]);const t=a.replace(/\(.*$/,'').
   new kakao.maps.services.Places().keywordSearch(a,(y,z)=>r(z===kakao.maps.services.Status.OK?y.slice(0,5).map(v=>({t:v.place_name+' · '+(v.road_address_name||v.address_name),lat:+v.y,lng:+v.x,exact:false})):[]))})});
 async function geoall(){if(!map)return toast('카카오 지도가 열린 뒤에 쓸 수 있습니다');const L=S.cust.filter(c=>nofix(c)&&c.a),f=[];for(const c of L){const r=(await geo(c.a)).find(x=>x.exact);if(r)f.push([c.id,r])}
   if(!f.length)return toast('주소로 정확히 찾은 곳이 없습니다. 수정에서 직접 찍어 주세요');change(()=>f.forEach(([id,r])=>Object.assign(C(id),{lat:r.lat,lng:r.lng,x:false})),`${f.length}곳의 위치를 찾았습니다`)}
-function place(title,o,done,depot){const v={n:'',a:'',p:'',lat:null,lng:null,speed:'normal',...o};
+function place(title,o,done,depot){const v={n:'',a:'',p:'',lat:null,lng:null,speed:'normal',grp:filt==='gd'&&tab==='cust'&&!o?GD:'',...o};
   const show=()=>{box(`<h2>${title}</h2><form id="pf"><label for="f-n">이름</label><input id="f-n" required maxlength="60" value="${esc(v.n)}">
   <label for="f-a">주소</label><div class="row"><input id="f-a" class="grow" value="${esc(v.a)}" placeholder="대구 북구 매천로 1"><button type="button" id="f-s" style="flex:none;height:42px">주소 찾기</button></div><div class="hits" id="f-h"></div>
-  ${depot?'':`<label for="f-p">전화</label><input id="f-p" inputmode="tel" value="${esc(v.p)}"><label>배송 시간</label><div class="sp">${spBtns(v.speed,k=>`data-s="${k}"`)}</div>`}
+  ${depot?'':`<label for="f-p">전화</label><input id="f-p" inputmode="tel" value="${esc(v.p)}"><label for="f-g">분류</label><select id="f-g"><option value="">기본</option><option ${v.grp===GD?'selected':''}>${GD}</option></select><label>배송 시간</label><div class="sp">${spBtns(v.speed,k=>`data-s="${k}"`)}</div>`}
   <label>지도 위치</label><div class="row"><span id="f-w" class="grow${v.lat===null?' warn':''}">${v.lat===null?'아직 정하지 않았습니다':'정해졌습니다'}</span><button type="button" id="f-m">지도에서 찍기</button></div>
   <div class="end">${o?.id?'<button type="button" class="left warn" id="f-d">삭제</button>':''}<button type="button" data-close>취소</button><button class="go">저장</button></div></form>`);
-    const keep=()=>{v.n=$('#f-n').value.trim();v.a=$('#f-a').value.trim();v.p=$('#f-p')?.value.trim()||''};
+    const keep=()=>{v.n=$('#f-n').value.trim();v.a=$('#f-a').value.trim();v.p=$('#f-p')?.value.trim()||'';v.grp=$('#f-g')?.value||''};
     const set=(la,ln)=>{v.lat=la;v.lng=ln;v.x=false};
     dlg.querySelectorAll('.sp button').forEach(b=>b.onclick=()=>{v.speed=b.dataset.s;dlg.querySelectorAll('.sp button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
     $('#f-m').onclick=()=>{if(!map)return toast('카카오 지도가 열린 뒤에 쓸 수 있습니다');keep();dlg.close();closePop();brush=null;legend();pick={ok(p){set(p.lat,p.lng);pick=null;bar();show()},no(){pick=null;bar();show()}};bar();if(v.lat!==null)goTo(v,3)};
@@ -173,17 +184,17 @@ function depotBox(){place('출발지',S.depot||{n:'본사'},v=>change(()=>S.depo
 function importFile(){const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{let j;try{j=JSON.parse(await i.files[0].text())}catch{}
     const c=Array.isArray(j)?j:j?.cust;if(!Array.isArray(c)||!c.every(x=>typeof x.id==='string'&&typeof x.n==='string'))return toast('거래처 자료 파일이 아닙니다');const ids=new Set(c.map(x=>x.id));
     const num=x=>Number.isFinite(x)?x:null;
-    change(()=>{S.cust=c.map(x=>({id:x.id,n:x.n.slice(0,80),a:x.a||'',p:x.p||'',lat:num(x.lng)===null?null:num(x.lat),lng:num(x.lat)===null?null:num(x.lng),x:!!x.x,speed:SP[x.speed]?x.speed:'normal'}));
+    change(()=>{S.cust=c.map(x=>({id:x.id,n:x.n.slice(0,80),a:x.a||'',p:x.p||'',lat:num(x.lng)===null?null:num(x.lat),lng:num(x.lat)===null?null:num(x.lng),x:!!x.x,speed:SP[x.speed]?x.speed:'normal',grp:x.grp===GD?GD:''}));
       S.courses=(j.courses||[]).map((k,n)=>({id:String(k.id),name:String(k.name).slice(0,30),color:/^#[0-9a-f]{6}$/i.test(k.color)?k.color:COL[n%12],sort:n,stops:(k.stops||[]).filter(x=>ids.has(x)),driver:null}));
       if(!S.courses.length)S.courses=[1,2,3].map(n=>({id:uid()+n,name:n+'코스',color:COL[n-1],sort:n-1,stops:[],driver:null}));if(j.depot&&Number.isFinite(j.depot.lat)&&Number.isFinite(j.depot.lng))S.depot=j.depot},`거래처 ${c.length}곳을 불러왔습니다`);fitAll()};i.click()}
 $('#menu').onclick=()=>{box(`<h2>메뉴</h2>${admin?`<div class="row" style="flex-wrap:wrap"><button id="m-l">기본 거래처 목록</button><button id="m-d">기사님 계정</button><button id="m-k">카카오 지도 키</button><button id="m-b">백업 저장</button></div>`:''}${isApp()?'':'<div class="row" style="margin-top:8px"><button data-app>앱으로 설치</button></div>'}<div class="end"><button class="left" id="m-o">로그아웃</button><button data-close>닫기</button></div>`);
   $('#m-o').onclick=async()=>{await queue;await DB.auth.signOut({scope:'local'});location.reload()};if(!admin)return;$('#m-l').onclick=baseBox;$('#m-d').onclick=driverBox;$('#m-k').onclick=keyBox;
   $('#m-b').onclick=()=>{const a=document.createElement('a'),d=new Date();a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download=`배송코스_${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}};
-async function baseBox(){const r=await DB.from('route_base').select('customers,saved_at').eq('id',1).maybeSingle();if(r.error)return toast('기본 목록을 불러오지 못했습니다');const L=r.data?.customers||[],now=new Set(S.cust.map(c=>c.id)),ids=new Set(L.map(c=>c.id)),gone=L.filter(c=>!now.has(c.id)).length,add=S.cust.filter(c=>!ids.has(c.id)).length;
-  box(`<h2>기본 거래처 목록</h2><p style="margin:0">저장된 기본 목록은 <b>${L.length}곳</b>${r.data?` (${new Date(r.data.saved_at).toLocaleDateString('ko-KR')} 저장)`:''}, 지금 목록은 <b>${S.cust.length}곳</b>입니다.</p><p class="hint">기본 목록보다 ${add}곳 늘고 ${gone}곳 빠졌습니다.</p>
+async function baseBox(){const r=await DB.from('route_base').select('customers,saved_at').eq('id',1).maybeSingle();if(r.error)return toast('기본 목록을 불러오지 못했습니다');const L=(r.data?.customers||[]).map(c=>({...c,grp:''})),mine=S.cust.filter(c=>!c.grp),now=new Set(mine.map(c=>c.id)),ids=new Set(L.map(c=>c.id)),gone=L.filter(c=>!now.has(c.id)).length,add=mine.filter(c=>!ids.has(c.id)).length;
+  box(`<h2>기본 거래처 목록</h2><p style="margin:0">저장된 기본 목록은 <b>${L.length}곳</b>${r.data?` (${new Date(r.data.saved_at).toLocaleDateString('ko-KR')} 저장)`:''}, 지금 목록은 <b>${mine.length}곳</b>입니다.</p><p class="hint">${GD} 업체는 여기에 포함되지 않고, 되돌려도 그대로 남습니다.</p><p class="hint">기본 목록보다 ${add}곳 늘고 ${gone}곳 빠졌습니다.</p>
   <div class="acts"><button class="go" id="bl-s">지금 목록을 기본으로 저장</button><button id="bl-r" ${L.length?'':'disabled'}>기본 목록으로 되돌리기</button></div><p class="hint">되돌리면 그 뒤에 추가하거나 고친 거래처는 사라집니다.</p><div class="end"><button data-close>닫기</button></div>`);
-  $('#bl-s').onclick=async()=>{await queue;if(state==='fail')return toast('먼저 저장 문제를 해결해 주세요');const n=S.cust.length,w=await DB.from('route_base').upsert([{id:1,customers:S.cust,saved_at:new Date().toISOString()}]);dlg.close();toast(w.error?'저장하지 못했습니다':`${n}곳을 기본 목록으로 저장했습니다`)};
-  $('#bl-r').onclick=()=>{dlg.close();closePop();change(()=>{S.cust=copyS(L);S.courses.forEach(k=>k.stops=k.stops.filter(x=>ids.has(x)))},`기본 목록 ${L.length}곳으로 되돌렸습니다`)}}
+  $('#bl-s').onclick=async()=>{await queue;if(state==='fail')return toast('먼저 저장 문제를 해결해 주세요');const n=mine.length,w=await DB.from('route_base').upsert([{id:1,customers:mine,saved_at:new Date().toISOString()}]);dlg.close();toast(w.error?'저장하지 못했습니다':`${n}곳을 기본 목록으로 저장했습니다`)};
+  $('#bl-r').onclick=()=>{dlg.close();closePop();change(()=>{S.cust=[...copyS(L),...S.cust.filter(c=>c.grp&&!ids.has(c.id))];S.courses.forEach(k=>k.stops=k.stops.filter(x=>C(x)))},`기본 목록 ${L.length}곳으로 되돌렸습니다`)}}
 function keyBox(){box(`<h2>카카오 지도 키</h2><form id="kf"><p style="margin:0">카카오 개발자 사이트의 <b>JavaScript 키</b>만 넣으세요. REST API 키나 어드민 키는 여기에 넣으면 안 됩니다.</p><label for="k-v">JavaScript 키</label><input id="k-v" value="${esc(jsKey)}" autocomplete="off" required pattern="[0-9a-fA-F]{32}" title="영문과 숫자 32자리"><div class="end"><button type="button" data-close>취소</button><button class="go">저장</button></div></form>`);
   $('#kf').onsubmit=async e=>{e.preventDefault();const r=await DB.from('route_settings').update({kakao_js_key:$('#k-v').value.trim()}).eq('id',1);if(r.error)return toast('저장하지 못했습니다');await queue;location.reload()}}
 function driverBox(){box(`<h2>기사님 계정</h2><p style="margin:0">기사님은 자기에게 배정된 코스만 볼 수 있고 바꿀 수는 없습니다.</p><ul>${drivers.map(d=>`<li class="cust"><span class="nm">${esc(d.name)}<small>아이디 ${esc(d.login_id)}</small></span><button data-p="${d.user_id}">비밀번호 변경</button><button data-x="${d.user_id}" class="warn">삭제</button></li>`).join('')||'<li class="hint">아직 없습니다.</li>'}</ul>
@@ -196,14 +207,14 @@ function driverBox(){box(`<h2>기사님 계정</h2><p style="margin:0">기사님
 // ---------- 카카오 지도
 const LL=p=>new kakao.maps.LatLng(p.lat,p.lng);
 function bar(){const t=pick?'지도를 눌러 위치를 찍으세요':brush?`깃발을 누르면 "${SP[brush][0]}"로 바뀝니다`:'';$('#bar').innerHTML=t?`<div><span>${t}</span><button id="p-no">${pick?'취소':'끝내기'}</button></div>`:'';if(t)$('#p-no').onclick=()=>{if(pick)pick.no();else{brush=null;legend();bar()}};map?.setCursor(pick?'crosshair':'')}
-function legend(){const n=k=>S.cust.filter(c=>c.lat!==null&&c.speed===k).length;$('#legend').innerHTML=Object.entries(SP).map(([k,v])=>`<button ${admin?`data-a="brush" data-s="${k}" aria-pressed="${brush===k}" title="눌러서 깃발 바꾸기"`:'disabled style="opacity:1"'}>${svg(k,'','#30363f',20)}${v[0]} ${n(k)}</button>`).join('')+(admin?'<button class="go add" data-a="addc">+ 업체 추가</button>':'')}
-const at=key=>S.cust.filter(c=>c.lat!==null&&placeKey(c)===key);
+function legend(){const n=k=>S.cust.filter(c=>c.lat!==null&&c.speed===k&&vis(c)).length;$('#legend').innerHTML=Object.entries(SP).map(([k,v])=>`<button ${admin?`data-a="brush" data-s="${k}" aria-pressed="${brush===k}" title="눌러서 깃발 바꾸기"`:'disabled style="opacity:1"'}>${svg(k,'','#30363f',20)}${v[0]} ${n(k)}</button>`).join('')+(admin?'<button class="go add" data-a="addc">+ 업체 추가</button>'+(gd().length?`<label class="gl"><input type="checkbox" data-gd="all" ${gd().some(shown)?'checked':''}>${GD}</label>`:''):'')}
+const at=key=>S.cust.filter(c=>c.lat!==null&&vis(c)&&placeKey(c)===key);
 const top3=cs=>['urgent','normal','slow'].find(s=>cs.some(c=>c.speed===s));
-function flagsDraw(){if(!map)return;const g=new Map();for(const c of S.cust)if(c.lat!==null){const k=placeKey(c);g.has(k)?g.get(k).push(c):g.set(k,[c])}
+function flagsDraw(){if(!map)return;const g=new Map();for(const c of S.cust)if(c.lat!==null&&vis(c)){const k=placeKey(c);g.has(k)?g.get(k).push(c):g.set(k,[c])}
   for(const[k,f]of flags)if(!g.has(k)){f.ov.setMap(null);flags.delete(k)}
   const where=new Map();S.courses.forEach(k=>k.stops.forEach((id,i)=>where.set(id,[k,i+1])));
   for(const[key,cs]of g){let f=flags.get(key);if(!f){const el=document.createElement('button');el.className='flag';el.onclick=e=>{e.stopPropagation();tap(key)};const ov=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,xAnchor:.12,yAnchor:.89,clickable:true,zIndex:2});ov.setMap(map);f={ov,el,html:''};flags.set(key,f)} // 카카오 객체에 직접 속성을 붙이면 내부 이름과 겹쳐 지도가 깨진다
-    const w=cs.map(c=>where.get(c.id)).find(Boolean),nm=cs[0].n+(cs.length>1?` 외 ${cs.length-1}`:''),s=f.sp=top3(cs),el=f.el,h=svg(s,w?w[1]:'',w?w[0].color:'#fff')+`<i>${esc(nm)}</i>`;
+    const w=cs.map(c=>where.get(c.id)).find(Boolean),nm=cs[0].n+(cs.length>1?` 외 ${cs.length-1}`:''),s=f.sp=top3(cs),el=f.el,h=svg(s,w?w[1]:cs.every(c=>c.grp)?'국':'',w?w[0].color:'#fff')+`<i>${esc(nm)}</i>`;
     if(f.html!==h){el.innerHTML=h;f.html=h;el.setAttribute('aria-label',`${nm}, ${SP[s][0]}`)}
     el.classList.toggle('dim',!!(w&&sel&&w[0].id!==sel));const on=cs.some(c=>c.id===hit);el.classList.toggle('hit',on);f.ov.setZIndex(on?5:s==='urgent'?3:2)}
   homeO?.setMap(null);homeO=null;if(S.depot){const el=document.createElement('div');el.className='home';el.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 21V9l9-6 9 6v12h-6v-7H9v7z"/></svg><span></span>';el.lastChild.textContent=S.depot.n;homeO=new kakao.maps.CustomOverlay({position:LL(S.depot),content:el,yAnchor:1,zIndex:6});homeO.setMap(map)}labels()}
@@ -222,7 +233,7 @@ function tap(key){const cs=at(key);if(!cs.length)return;if(pick)return pick.ok(c
   else info(cs)}
 function closePop(){pop?.setMap(null);pop=null}
 function info(cs){closePop();if(!map||!cs.length||cs[0].lat===null)return;const el=document.createElement('div');el.className='pop';
-  el.innerHTML='<button class="x" data-a="popx" aria-label="닫기">✕</button>'+cs.map(c=>{const o=owner(c.id);return `<section><b>${esc(c.n)}</b><p>${esc(c.a)}</p>${c.p?`<p>${esc(c.p)}</p>`:''}${admin?`<div class="sp">${spBtns(c.speed,k=>`data-a="speed" data-c="${esc(c.id)}" data-s="${k}"`)}</div><div class="acts">${S.courses.map(k=>`<button data-a="put" data-c="${esc(c.id)}" data-k="${esc(k.id)}" style="border-color:${k.color};${o===k?`background:${k.color};color:#fff`:''}">${esc(k.name)}</button>`).join('')}<button data-a="edit" data-c="${esc(c.id)}">수정</button><button class="warn" data-a="delc" data-c="${esc(c.id)}">삭제</button></div>`:`<p><b style="color:${SP[c.speed][1]}">${SP[c.speed][0]}</b></p>`}</section>`}).join('');
+  el.innerHTML='<button class="x" data-a="popx" aria-label="닫기">✕</button>'+cs.map(c=>{const o=owner(c.id);return `<section><b>${esc(c.n)}</b><p>${c.grp?`<span class="gt">${esc(c.grp)}</span> `:''}${esc(c.a)}</p>${c.p?`<p>${esc(c.p)}</p>`:''}${admin?`<div class="sp">${spBtns(c.speed,k=>`data-a="speed" data-c="${esc(c.id)}" data-s="${k}"`)}</div><div class="acts">${S.courses.map(k=>`<button data-a="put" data-c="${esc(c.id)}" data-k="${esc(k.id)}" style="border-color:${k.color};${o===k?`background:${k.color};color:#fff`:''}">${esc(k.name)}</button>`).join('')}<button data-a="edit" data-c="${esc(c.id)}">수정</button><button class="warn" data-a="delc" data-c="${esc(c.id)}">삭제</button></div>`:`<p><b style="color:${SP[c.speed][1]}">${SP[c.speed][0]}</b></p>`}</section>`}).join('');
   for(const t of['mousedown','touchstart','wheel','dblclick'])el.addEventListener(t,e=>e.stopPropagation(),{passive:true});
   el.addEventListener('click',e=>{e.stopPropagation();act(e)}); // 지도가 클릭을 가로채도 버튼이 눌리게
   if(innerWidth<=760){el.classList.add('sheet');document.body.append(el);pop={setMap(){el.remove()}};return}
@@ -230,7 +241,7 @@ function info(cs){closePop();if(!map||!cs.length||cs[0].lat===null)return;const 
 function goTo(p,l){if(!map)return;if(map.getLevel()>l)map.setLevel(l);map.setCenter(LL(p))}
 function fly(id){const c=C(id);if(c.lat===null)return admin&&custBox(c);hit=id;flagsDraw();goTo(c,4);if(tab==='cust'||!admin)info([c])}
 function fit(p){if(!map||!p.length)return;if(p.length===1)return goTo(p[0],4);const b=new kakao.maps.LatLngBounds();p.forEach(x=>b.extend(LL(x)));map.setBounds(b,70,50,50,50)}
-function fitAll(){fit(admin?S.cust.filter(c=>c.lat!==null&&km(c,HUB)<17):S.courses.flatMap(route))}
+function fitAll(){fit(admin?S.cust.filter(c=>c.lat!==null&&vis(c)&&km(c,HUB)<17):S.courses.flatMap(route))}
 function lines(){if(!map)return;linesOn.forEach(l=>l.setMap(null));linesOn=S.courses.flatMap(k=>{const p=route(k);if(p.length<2)return[];const r=road(k),real=r?.path,path=[];if(real)for(let i=0;i<real.length;i+=2)path.push(new kakao.maps.LatLng(real[i+1],real[i]));else p.forEach(x=>path.push(LL(x)));
   const on=!sel||sel===k.id,l=new kakao.maps.Polyline({path,strokeColor:k.color,strokeWeight:on?5:3,strokeOpacity:on?.85:.25,strokeStyle:real?'solid':'shortdash',zIndex:on?2:1});l.setMap(map);return[l]})}
 function noMap(t,btn){const n=$('#note');n.hidden=false;n.innerHTML=`<b>${t}</b>`+(btn&&admin?'<div style="margin-top:8px"><button class="go" id="n-k">카카오 지도 키 넣기</button></div>':'');if($('#n-k'))$('#n-k').onclick=keyBox}
