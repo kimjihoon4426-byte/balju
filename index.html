@@ -91,6 +91,7 @@ input[type=date],select{min-height:44px;padding:0 10px;border:1.5px solid var(--
 .tabs button{min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);font-weight:700}
 .tabs button[aria-pressed=true]{background:var(--g);border-color:var(--g);color:var(--on)}
 .tl{flex-basis:100%;font-size:13px;color:var(--sub);margin-top:6px}.pk{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:0 12px}.pk label{display:flex;gap:8px;align-items:center;min-height:44px;border-bottom:1px solid var(--line)}.pk input{width:20px;height:20px;flex:none}
+.ck.no{background:var(--wbg)!important;color:var(--w)!important}.cki{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;border-top:1px solid var(--w);padding-top:8px;margin-top:8px}.cki>div:first-child{flex:1 1 260px}
 .ck{font-size:13px;border-radius:999px;padding:1px 8px;background:var(--gbg);color:var(--g)}
 .tabs button.w:not([aria-pressed=true]){border-color:var(--w);color:var(--w)}
 table{width:100%;border-collapse:collapse;font-size:15px}
@@ -175,7 +176,7 @@ function parseSheet(rows) {
       if (kind === 'S') {
         const o = { k: key, name, unit: t(r, 'unit'), sup: t(r, 'sup'), demand: num(g(r, 'demand')), stock: num(g(r, 'stock')), short: num(g(r, 'short')), pack: num(g(r, 'pack')) };
         if (seen[key]) { const e = seen[key]; e.dup = 1; e.demand = r3(e.demand + o.demand); e.short = e.stock === o.stock ? Math.max(0, r3(e.demand - e.stock)) : r3(e.short + o.short); e.sup ||= o.sup; } else out.push(seen[key] = o);
-      } else { const cu = t(r, 'cust') || last; last = cu; const q = num(g(r, 'qty')); if (q) out.push({ k: key, name, unit: t(r, 'unit'), c: cu || '(거래처 없음)', q, n: t(r, 'note') }); }
+      } else { const cu = t(r, 'cust') || last; last = cu; const q = num(g(r, 'qty')); if (q) out.push({ k: key, name, unit: t(r, 'unit'), c: cu || '(거래처 없음)', q, n: t(r, 'note'), sup: t(r, 'sup') }); }
     }
     return { kind, rows: out };
   }
@@ -227,6 +228,18 @@ function compute(S, D, prev, cfg) {
   lines.sort((a, b) => rank(a) - rank(b) || (a.sup || '').localeCompare(b.sup || '', 'ko'));
   return { lines, over, warn };
 }
+/* 집계표와 현황표가 안 맞는 품목. 어느 쪽으로 발주할지 사람이 고를 때까지 확인 대상으로 남긴다 */
+function mismatch(S, D) {
+  const by = byCust(D), seen = new Set(S.map(i => i.k)), tot = k => r3([...by[k].values()].reduce((a, p) => a + p.q, 0)), cs = k => by[k] ? [...by[k].values()].map(p => `${p.c} ${p.q}`) : [];
+  const a = S.filter(i => Math.abs((by[i.k] ? tot(i.k) : 0) - i.demand) > .0005).map(i => ({ ...i, sum: by[i.k] ? tot(i.k) : 0, cs: cs(i.k) }));
+  for (const k in by) if (!seen.has(k)) { const d = D.find(x => x.k === k); a.push({ k, name: d.name, unit: d.unit, sup: d.sup, demand: 0, stock: 0, short: 0, pack: 0, only: true, sum: tot(k), cs: cs(k) }); }
+  return a;
+}
+/* 현황표 수량을 쓰기로 한 품목은 주문을 현황표 합계로 바꿔 다시 계산한다 */
+function adjust(S, ms, useD) {
+  const m = new Map(ms.filter(x => useD(x.k)).map(x => [x.k, x])), fx = x => ({ k: x.k, name: x.name, unit: x.unit, sup: x.sup, pack: x.pack, demand: x.sum, stock: x.stock, short: Math.max(0, r3(x.sum - x.stock)) });
+  return [...S.map(i => m.has(i.k) ? fx(m.get(i.k)) : i), ...[...m.values()].filter(x => x.only).map(fx)];
+}
 function makeBase(S, D) { const by = byCust(D), b = {}; for (const i of S) { b[i.k] = [i.demand, i.stock, Object.fromEntries([...(by[i.k]?.values() || [])].map(p => [p.c, p.q]))]; } return b; }
 const cleanName = n => n.replace(/^★\s*/, '');
 function lineText(l, who) {
@@ -241,7 +254,7 @@ function message(rec, g, o) {
   for (const l of ls) { if (o.sup && l.sup !== sup) { sup = l.sup; s += `\n■ ${sup || '매입처 미지정'}\n`; } s += lineText(l, o.who) + '\n'; }
   return s + `\n총 ${ls.length}품목`;
 }
-window.__po = { setConfig, parseSheet, compute, cover, makeBase, message, defGroup, defDetail };
+window.__po = { mismatch, adjust, setConfig, parseSheet, compute, cover, makeBase, message, defGroup, defDetail };
 
 /* ===== 화면 ===== */
 const $ = i => document.getElementById(i), esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -249,7 +262,7 @@ let tt; const toast = (m, ms = 3000) => { $('toast').textContent = m; $('toast')
 const now = new Date(), pad = n => String(n).padStart(2, '0'), iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 let date = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + (now.getHours() >= 12 ? 1 : 0)));
 let round = now.getHours() >= 3 && now.getHours() < 12 ? 2 : 1;
-let cfg = { sup: {}, det: {}, items: {} }, rec = { 1: null, 2: null }, slot = { 1: {}, 2: {} }, calc = null, tab = MAIN, opt = { who: false, sup: false }, ed = { 1: {}, 2: {} };
+let cfg = { sup: {}, det: {}, items: {} }, rec = { 1: null, 2: null }, slot = { 1: {}, 2: {} }, calc = null, tab = MAIN, opt = { who: false, sup: false }, ed = { 1: {}, 2: {} }, fix = { 1: {}, 2: {} }, sure = '';
 let db = null, mode = 'load', busy = false, undo = false, loadSeq = 0, msgOpen = false, eOpen = false, multi = false, picked = new Set(), clrAsk = false;
 let space = '';
 const ls = { get: k => { try { return JSON.parse(localStorage.getItem('balju_' + space + '_' + k)); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem('balju_' + space + '_' + k) : localStorage.setItem('balju_' + space + '_' + k, JSON.stringify(v)); } catch {} } };
@@ -274,14 +287,21 @@ let cfgQ = Promise.resolve();
 function saveCfg() { ls.set('cfg', cfg); const v = JSON.stringify(cfg); if (db) cfgQ = cfgQ.then(() => db.doc('settings/suppliers').set({ v })).catch(() => toast('설정이 이 기기에만 저장되었습니다')); recalc(); }
 function recalc() {
   const f = slot[round]; calc = null;
-  if (f.S && f.D && mode !== 'load') calc = compute(f.S.rows, f.D.rows, round === 2 ? rec[1] : null, cfg);
+  if (f.S && f.D && mode !== 'load') {
+    const ms = mismatch(f.S.rows, f.D.rows), old = round === 2 ? rec[1] : null, S = adjust(f.S.rows, ms, k => pickOf(k) === 'D'), q = c => Object.fromEntries(c.lines.map(l => [l.k, l.qty]));
+    calc = compute(S, f.D.rows, old, cfg); calc.S = S;
+    const a = q(calc), b = q(compute(adjust(f.S.rows, ms, () => true), f.D.rows, old, cfg));
+    calc.checks = ms.filter(m => !pickOf(m.k)).map(m => ({ ...m, group: groupOf(m, cfg), gap: r3((b[m.k] || 0) - (a[m.k] || 0)) })).filter(m => m.group !== NONE);
+  }
   if (calc) for (const l of calc.lines) if (ed[round][l.k]) Object.assign(l, ed[round][l.k]);
   render();
 }
+/* 1차에서 현황표 수량으로 정한 품목은 2차에서도 그대로 따른다 */
+const pickOf = k => fix[round][k] || (round === 2 && rec[1]?.fixD?.includes(k) ? 'D' : '');
 function clearFiles(k) {
   if (busy) return;
   if (k) delete slot[round][k]; else slot[round] = {};
-  ed[round] = {}; clrAsk = multi = false; picked = new Set(); recalc(); toast(k ? `${k === 'S' ? '집계표' : '현황표'}를 뺐습니다` : `${round}차에 올린 파일을 모두 지웠습니다`);
+  ed[round] = {}; fix[round] = {}; sure = ''; clrAsk = multi = false; picked = new Set(); recalc(); toast(k ? `${k === 'S' ? '집계표' : '현황표'}를 뺐습니다` : `${round}차에 올린 파일을 모두 지웠습니다`);
 }
 async function addFiles(list) {
   if (typeof XLSX === 'undefined') return toast('엑셀 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요', 5000);
@@ -289,7 +309,7 @@ async function addFiles(list) {
     const buf = await f.arrayBuffer(), wb = XLSX.read(buf, { type: 'array' }); let p = null;
     for (const n of wb.SheetNames) if (p = parseSheet(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }))) break;
     if (!p) { toast(`${f.name}: 집계표(재고부족 열)나 현황표(거래처·수량 열)가 아닙니다`, 6000); continue; }
-    clrAsk = false; ed[round] = {}; slot[round][p.kind] = { file: f.name, rows: p.rows, sig: JSON.stringify(p.rows) };
+    clrAsk = false; sure = ''; ed[round] = {}; fix[round] = {}; slot[round][p.kind] = { file: f.name, rows: p.rows, sig: JSON.stringify(p.rows) };
   } catch { toast(`${f.name}: 파일을 읽지 못했습니다`, 5000); }
   recalc();
 }
@@ -299,7 +319,7 @@ const box = (q, l) => l.pack > 1 && !/^(box|박스)$/i.test(l.unit) && q >= l.pa
 const inTab = (l, t) => t === '?' ? l.group === '' : t === NONE ? l.group === NONE : l.group === t;
 function groupList(lines) { return [...new Set([...GROUPS, ...lines.filter(l => l.qty > 0 || isDone(l.group)).map(l => l.group).filter(g => g && g !== NONE)])].sort(byOrder); }
 function opts(sel, own) { const a = [...ALL]; if (own && !a.includes(own)) a.push(own); if (sel && sel !== NONE && !a.includes(sel)) a.push(sel); return `<option value=""${sel === '' ? ' selected' : ''} disabled hidden>고르기</option>` + a.map(g => `<option${g === sel ? ' selected' : ''} value="${esc(g)}">${esc(g)}${g === own && !ALL.includes(g) ? ' (따로 발주)' : ''}</option>`).join('') + `<option value="-"${sel === NONE ? ' selected' : ''}>발주 안 함</option>`; }
-const list = (t, a) => a.length ? `<div class="warn"><b>${t}</b>${a.slice(0, 12).map(esc).join('<br>')}${a.length > 12 ? `<br>외 ${a.length - 12}건` : ''}</div>` : '';
+const list = (t, a) => a.length ? `<div class="warn"><b>${t}</b>${a.slice(0, 40).map(esc).join('<br>')}${a.length > 40 ? `<br>외 ${a.length - 40}건` : ''}</div>` : '';
 function render() {
   document.querySelectorAll('.steps button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.r === round));
   for (const r of [1, 2]) $('st' + r).textContent = rec[r] ? `${rec[r].done.length}곳 확정 · ${rec[r].lines.length}품목 (${tm(rec[r].at)})` : '확정 전';
@@ -316,7 +336,7 @@ function render() {
     const c = calc.warn;
     if (round === 2 && slot[1].S && slot[1].S.sig === f.S.sig) w += `<div class="warn"><b>1차와 같은 집계표입니다</b>새벽에 다시 뽑은 파일이 맞는지 확인해 주세요.</div>`;
     if (c.partial) w += `<div class="warn"><b>1차보다 주문이 줄어든 품목이 절반을 넘습니다</b>다른 날짜 파일이거나 11시 이후 주문만 뽑은 파일일 수 있습니다. 2차 파일에는 밤 주문까지 모두 들어 있어야 합니다.</div>`;
-    w += list('확정한 뒤 주문이 늘어난 품목입니다. ' + (round === 1 ? '2차에서 추가분으로 나옵니다' : '추가로 주문이 필요합니다'), (R?.done || []).flatMap(g => grown(g).map(l => `${g} · ${l.name}: ${l.more}${l.unit} 더 필요`))) + list('주문에서 재고를 뺀 값과 집계표의 재고부족이 다릅니다 (집계표 기준으로 계산)', c.calc) + list('같은 제품코드가 집계표에 두 줄 이상 있어 합쳐서 계산했습니다', c.dup) + list('현황표에만 있고 집계표에 없어 발주에서 빠진 품목입니다. 직접 확인하세요', c.only) + list('집계표와 현황표의 수량이 다릅니다 (집계표 기준으로 계산)', c.mis) + list('재고가 마이너스라 오늘 주문보다 많이 발주됩니다. 이미 주문한 물건인지 확인하세요', c.neg) + list('1차 발주 뒤 재고가 늘어난 품목입니다. 1차 물건이 입고 처리된 것으로 보고 두 번 빼지 않았습니다', c.stock);
+    w += list('확정한 뒤 주문이 늘어난 품목입니다. ' + (round === 1 ? '2차에서 추가분으로 나옵니다' : '추가로 주문이 필요합니다'), (R?.done || []).flatMap(g => grown(g).map(l => `${g} · ${l.name}: ${l.more}${l.unit} 더 필요`))) + list('주문에서 재고를 뺀 값과 집계표의 재고부족이 다릅니다 (집계표 기준으로 계산)', c.calc) + list('같은 제품코드가 집계표에 두 줄 이상 있어 합쳐서 계산했습니다', c.dup) + list('집계표와 현황표가 안 맞는 품목입니다. 각 매입처 탭에서 어느 수량으로 발주할지 골라 주세요', calc.checks.map(m => `${m.group || '매입처 확인 필요'} · ${m.name}: ${m.only ? '집계표에 없음' : '집계표 ' + m.demand}, 현황표 ${m.sum}`)) + list('재고가 마이너스라 오늘 주문보다 많이 발주됩니다. 이미 주문한 물건인지 확인하세요', c.neg) + list('1차 발주 뒤 재고가 늘어난 품목입니다. 1차 물건이 입고 처리된 것으로 보고 두 번 빼지 않았습니다', c.stock);
   }
   $('warn').innerHTML = w;
   renderOut(); renderCfg();
@@ -332,6 +352,7 @@ const isDone = g => !!rec[round]?.done.includes(g);
 /* 확정 전 품목: 이미 확정한 발주에 들어간 품목은 매입처를 바꿔도 다시 나오지 않는다 */
 function draft() { if (!calc) return []; const t = new Set((rec[round]?.lines || []).map(l => l.k)); return calc.lines.filter(l => !isDone(l.group) && !t.has(l.k)); }
 const locked = g => round === 1 && !!rec[2]?.done.includes(g);
+const checksOf = g => calc && !isDone(g) ? calc.checks.filter(m => m.group === (g === '?' ? '' : g)) : [];
 const openGroups = () => [...new Set(draft().filter(l => l.group && l.group !== NONE && l.qty > 0 && !locked(l.group)).map(l => l.group))].sort(byOrder);
 /* 확정한 매입처에서 그 뒤에 새로 필요해진 수량 (손으로 줄여 확정한 수량은 다시 알리지 않는다) */
 const grown = g => !calc || !isDone(g) ? [] : calc.lines.filter(l => l.group === g).map(l => {
@@ -341,14 +362,14 @@ const grown = g => !calc || !isDone(g) ? [] : calc.lines.filter(l => l.group ===
 function renderOut() {
   const Rr = rec[round], dr = draft(), lines = calc?.lines || []; $('out').classList.toggle('hide', !Rr && !calc); if (!Rr && !calc) return;
   const src = t => isDone(t) ? Rr.lines : dr, cnt = t => src(t).filter(l => inTab(l, t) && l.qty > 0).length;
-  const tabs = groupList([...(Rr?.lines || []), ...dr]).filter(g => calc || isDone(g)).map(g => [g, g]);
+  const tabs = groupList([...(Rr?.lines || []), ...dr, ...(calc ? calc.checks.filter(m => !isDone(m.group)).map(m => ({ group: m.group, qty: 1 })) : [])]).filter(g => calc || isDone(g)).map(g => [g, g]);
   if (calc) tabs.push(['?', '매입처 확인 필요']); if (dr.some(l => l.group === NONE)) tabs.push([NONE, '발주 제외']);
   if (!tabs.some(t => t[0] === tab)) tab = tabs[0]?.[0] ?? MAIN;
-  const tabBtn = ([k, n]) => `<button data-t="${esc(k)}" class="${k === '?' && cnt(k) ? 'w' : ''}" aria-pressed="${k === tab}">${esc(n)} ${cnt(k)}${isDone(k) ? ' <span class="ck">확정</span>' : ''}</button>`, top = t => t[0] === '?' || GROUPS.includes(t[0]), main = tabs.filter(top), etc = tabs.filter(t => !top(t));
+  const tabBtn = ([k, n]) => `<button data-t="${esc(k)}" class="${k === '?' && cnt(k) ? 'w' : ''}" aria-pressed="${k === tab}">${esc(n)} ${cnt(k)}${isDone(k) ? ' <span class="ck">확정</span>' : ''}${checksOf(k).length ? ` <span class="ck no">수량 확인 ${checksOf(k).length}</span>` : ''}</button>`, top = t => t[0] === '?' || GROUPS.includes(t[0]), main = tabs.filter(top), etc = tabs.filter(t => !top(t));
   $('tabs').innerHTML = main.map(tabBtn).join('') + (etc.length ? `<span class="tl">다른 매입처 ${etc.filter(t => t[0] !== NONE).length}곳</span>` + etc.map(tabBtn).join('') : '');
   if (multi) {
     const og = openGroups(); picked = new Set([...picked].filter(g => og.includes(g)));
-    $('body').innerHTML = `<div class="row sp"><b>${round}차로 확정할 매입처를 고르세요</b><div class="row"><button class="btn s" id="pAll">전체 선택</button><button class="btn s" id="pNone">모두 해제</button></div></div><p class="muted">실제로 주문을 넣은 곳만 고르세요.${round === 1 ? ' 고르지 않은 곳은 2차에서 전체 수량이 나옵니다.' : ''}</p><div class="pk">${og.map(g => `<label><input type="checkbox" data-g="${esc(g)}"${picked.has(g) ? ' checked' : ''}> ${esc(g)} <span class="muted">${dr.filter(l => l.group === g && l.qty > 0).length}품목</span></label>`).join('')}</div>`;
+    $('body').innerHTML = `<div class="row sp"><b>${round}차로 확정할 매입처를 고르세요</b><div class="row"><button class="btn s" id="pAll">전체 선택</button><button class="btn s" id="pNone">모두 해제</button></div></div><p class="muted">실제로 주문을 넣은 곳만 고르세요.${round === 1 ? ' 고르지 않은 곳은 2차에서 전체 수량이 나옵니다.' : ''}</p><div class="pk">${og.map(g => `<label><input type="checkbox" data-g="${esc(g)}"${picked.has(g) ? ' checked' : ''}> ${esc(g)} <span class="muted">${dr.filter(l => l.group === g && l.qty > 0).length}품목</span>${checksOf(g).length ? `<span class="ck no">수량 확인 ${checksOf(g).length}</span>` : ''}</label>`).join('')}</div>`;
     $('bar').innerHTML = `<button class="btn s" id="mNo">돌아가기</button><button class="btn" id="mOk"${!picked.size || busy || mode === 'err' ? ' disabled' : ''}>${busy ? '저장 중' : `고른 ${picked.size}곳 ${round}차 확정`}</button>`; return;
   }
   const R = isDone(tab) ? Rr : null, L = src(tab).filter(l => inTab(l, tab));
@@ -366,6 +387,8 @@ function renderOut() {
   if (tab === '?' && L.length) h += `<div class="row sp" style="margin-bottom:10px"><span class="muted" style="flex:1 1 280px">집계표에 매입처가 비어 있거나 매입처 리스트에 없는 품목입니다. 이대로는 발주에서 빠집니다. 발주처를 고르면 그쪽 발주서로 옮겨지고 다음부터 자동으로 들어갑니다.</span><button class="btn s" id="xunk">이 목록 엑셀 받기</button></div>`;
   if (tab === NONE) h += '<p class="muted">발주 안 함으로 정한 매입처입니다. 주문이 필요하면 발주처를 골라 주세요.</p>';
   if (round === 2 && !pick) h += two ? '<p class="muted">1차에 확정한 수량을 뺀 추가분입니다.</p>' : '<p><span class="tag">1차 미확정</span> 1차에 확정하지 않아 부족분 전체입니다.</p>';
+  const ck = checksOf(tab);
+  if (ck.length) h += `<div class="warn" style="margin:0 0 12px"><b>집계표와 현황표가 안 맞는 품목 ${ck.length}개, 확정 전에 골라 주세요</b>${ck.map(m => `<div class="cki"><div><b>${esc(m.name)}</b>${m.only ? '집계표에 없음' : `집계표 ${m.demand}${esc(m.unit)}`} · 현황표 ${m.sum}${esc(m.unit)}${m.cs.length ? ` (${esc(m.cs.join(', '))})` : ''}<br>${m.gap > 0 ? `현황표가 맞으면 지금 발주는 ${m.gap}${esc(m.unit)} 모자랍니다` : m.gap < 0 ? `현황표가 맞으면 지금 발주는 ${-m.gap}${esc(m.unit)} 많습니다` : '어느 쪽이든 발주 수량은 같습니다'}${m.only ? '. 재고는 알 수 없어 0으로 봅니다' : ''}</div><div class="row"><button class="btn s" data-f="D" data-k="${esc(m.k)}">현황표 수량으로</button><button class="btn s" data-f="S" data-k="${esc(m.k)}">${m.only ? '발주 안 함' : '집계표 수량으로'}</button></div></div>`).join('')}</div>`;
   if (locked(tab)) h += '<div class="warn" style="margin:0 0 10px"><b>2차에서 이미 확정한 매입처입니다</b>1차로 다시 확정하면 중복되므로 확정할 수 없습니다.</div>';
   if (!L.length) h += tab === '?' ? '<p>매입처를 알 수 없는 품목이 없습니다.</p>' : `<p>${esc(tab)}에 ${two ? '추가로 ' : ''}발주할 품목이 없습니다.</p>`;
   else {
@@ -405,7 +428,7 @@ document.addEventListener('copy', e => {
 function bar() {
   if (multi) return renderOut();
   if (isDone(tab) || !calc) return; const og = openGroups(), dr = draft(), u = dr.filter(l => l.group === '').length, me = og.includes(tab), n = dr.filter(l => l.group === tab && l.qty > 0).length, all = dr.filter(l => og.includes(l.group) && l.qty > 0).length, off = busy || mode === 'err' ? ' disabled' : '';
-  $('bar').innerHTML = `<span>${og.length ? `<b>확정 전 ${og.length}곳 · ${all}품목</b>` : '<b>확정할 매입처가 없습니다</b>'}${u ? ` <span class="tag">매입처 확인 필요 ${u}품목은 빠집니다</span>` : ''}</span><span class="row">${og.length > (me ? 1 : 0) ? `<button class="btn s" id="okAll"${off}>여러 곳 골라 확정</button>` : ''}${me ? `<button class="btn" id="ok"${off}>${busy ? '저장 중' : `${esc(tab)} ${n}품목 ${round}차 확정`}</button>` : ''}</span>`;
+  $('bar').innerHTML = `<span>${og.length ? `<b>확정 전 ${og.length}곳 · ${all}품목</b>` : '<b>확정할 매입처가 없습니다</b>'}${u ? ` <span class="tag">매입처 확인 필요 ${u}품목은 빠집니다</span>` : ''}</span><span class="row">${og.length > (me ? 1 : 0) ? `<button class="btn s" id="okAll"${off}>여러 곳 골라 확정</button>` : ''}${me ? `<button class="btn" id="ok"${off}>${busy ? '저장 중' : sure === tab ? '확인하지 않고 그대로 확정' : `${esc(tab)} ${n}품목 ${round}차 확정`}</button>` : ''}</span>`;
 }
 function renderCfg() {
   if (!$('cfgCard').open) return;
@@ -416,9 +439,9 @@ function renderCfg() {
 }
 async function confirmRound(gs) {
   gs = gs.filter(g => openGroups().includes(g)); if (busy || !calc || !gs.length) return; busy = true; bar();
-  const d = date, r = round, f = slot[r], c = calc, prev1 = rec[1];
+  const d = date, r = round, f = slot[r], c = calc, SR = calc.S, prev1 = rec[1];
   const lines = draft().filter(l => gs.includes(l.group) && l.qty > 0).map(({ k, name, unit, sup, group, demand, stock, qty, pieces }) => ({ k, name, unit, sup, group, demand, stock, qty, pieces: pieces && pieces.filter(p => p.q > 0).map(({ c, q }) => ({ c, q })) }));
-  const all = makeBase(f.S.rows, f.D.rows), base = {}; for (const i of f.S.rows) if (gs.includes(groupOf(i, cfg)) || lines.some(l => l.k === i.k)) base[i.k] = all[i.k];
+  const all = makeBase(SR, f.D.rows), base = {}; for (const i of SR) if (gs.includes(groupOf(i, cfg)) || lines.some(l => l.k === i.k)) base[i.k] = all[i.k];
   const over = c.over.filter(o => gs.includes(o.group)); let again = false;
   try {
     let cur = rec[r];
@@ -429,7 +452,7 @@ async function confirmRound(gs) {
       cur = now[r];
     }
     const add = r === 2 ? gs.filter(g => prev1?.done.includes(g)) : [];
-    const R = { v: 2, date: d, round: r, at: Date.now(), done: [...(cur?.done || []), ...gs], add: [...(cur?.add || []), ...add], lines: [...(cur?.lines || []), ...lines], over: [...(cur?.over || []), ...over], base: { ...(cur?.base || {}), ...base } };
+    const R = { v: 2, date: d, round: r, at: Date.now(), done: [...(cur?.done || []), ...gs], add: [...(cur?.add || []), ...add], lines: [...(cur?.lines || []), ...lines], over: [...(cur?.over || []), ...over], base: { ...(cur?.base || {}), ...base }, fixD: [...new Set([...(cur?.fixD || []), ...Object.keys(base).filter(k => pickOf(k) === 'D')])] };
     if (db) await limit(db.doc(path(d, r)).set({ v: JSON.stringify(R) }));
     ls.set(path(d, r), R); if (d === date) rec[r] = R; toast(gs.length === 1 ? `${gs[0]} ${r}차 발주를 확정했습니다` : `${gs.length}곳을 확정했습니다`);
   } catch (e) { toast('저장하지 못해 확정되지 않았습니다: ' + (e.code || e.message), 7000); }
@@ -481,7 +504,7 @@ async function copy() {
   catch { $('msgBox').open = true; const s = getSelection(), g = document.createRange(); g.selectNodeContents($('msg')); s.removeAllRanges(); s.addRange(g); toast('문구를 선택해 두었습니다. Ctrl+C로 복사하세요', 5000); }
 }
 document.querySelector('.steps').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !busy) { round = +b.dataset.r; undo = multi = clrAsk = false; recalc(); } });
-$('date').addEventListener('change', e => { if (!e.target.value || busy) { e.target.value = date; return; } date = e.target.value; slot = { 1: {}, 2: {} }; ed = { 1: {}, 2: {} }; loadDay(); });
+$('date').addEventListener('change', e => { if (!e.target.value || busy) { e.target.value = date; return; } date = e.target.value; slot = { 1: {}, 2: {} }; ed = { 1: {}, 2: {} }; fix = { 1: {}, 2: {} }; sure = ''; loadDay(); });
 $('cfgQ').addEventListener('input', renderCfg);
 $('fIn').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
 for (const t of ['dragenter', 'dragover']) $('drop').addEventListener(t, e => { e.preventDefault(); $('drop').classList.add('on'); });
@@ -489,14 +512,15 @@ for (const t of ['dragleave', 'drop']) $('drop').addEventListener(t, e => { e.pr
 $('drop').addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.f) { fix[round][b.dataset.k] = b.dataset.f; delete ed[round][b.dataset.k]; sure = ''; recalc(); return; }
   if (b.dataset.x) { clearFiles(b.dataset.x); return; }
-  if (b.dataset.t !== undefined) { undo = multi = false; tab = b.dataset.t; renderOut(); }
-  else ({ ok: () => confirmRound([tab]), okAll: () => { multi = true; picked = new Set(); renderOut(); }, mNo: () => { multi = false; renderOut(); }, mOk: () => confirmRound([...picked]), pAll: () => { picked = new Set(openGroups()); renderOut(); }, pNone: () => { picked = new Set(); renderOut(); }, xls: () => saveXls(), xone: () => saveXls(tab), xunk: () => saveXls('?'), clrGo: () => { if (Object.keys(ed[round]).length) { clrAsk = true; render(); } else clearFiles(); }, clrY: () => clearFiles(), clrN: () => { clrAsk = false; render(); }, ctab: copyTable, eopen: () => { eOpen = !eOpen; renderOut(); }, copy, undo: () => { undo = true; renderOut(); }, undoN: () => { undo = false; renderOut(); }, undoY: undoRound })[b.id]?.();
+  if (b.dataset.t !== undefined) { undo = multi = false; sure = ''; tab = b.dataset.t; renderOut(); }
+  else ({ ok: () => { const n = checksOf(tab).length; if (n && sure !== tab) { sure = tab; bar(); toast(`수량이 안 맞는 품목 ${n}개를 먼저 골라 주세요`, 5000); $('tabs').scrollIntoView({ block: 'start' }); return; } sure = ''; confirmRound([tab]); }, okAll: () => { multi = true; picked = new Set(); renderOut(); }, mNo: () => { multi = false; renderOut(); }, mOk: () => { const n = [...picked].reduce((a, g) => a + checksOf(g).length, 0); if (n && sure !== 'many') { sure = 'many'; $('mOk').textContent = '확인하지 않고 그대로 확정'; toast(`고른 곳 중에 수량이 안 맞는 품목이 ${n}개 있습니다. 해당 탭에서 먼저 골라 주세요`, 6000); return; } sure = ''; confirmRound([...picked]); }, pAll: () => { picked = new Set(openGroups()); renderOut(); }, pNone: () => { picked = new Set(); renderOut(); }, xls: () => saveXls(), xone: () => saveXls(tab), xunk: () => saveXls('?'), clrGo: () => { if (Object.keys(ed[round]).length) { clrAsk = true; render(); } else clearFiles(); }, clrY: () => clearFiles(), clrN: () => { clrAsk = false; render(); }, ctab: copyTable, eopen: () => { eOpen = !eOpen; renderOut(); }, copy, undo: () => { undo = true; renderOut(); }, undoN: () => { undo = false; renderOut(); }, undoY: undoRound })[b.id]?.();
 });
 document.addEventListener('toggle', e => { if (e.target.id === 'msgBox') msgOpen = e.target.open; if (e.target.id === 'cfgCard') renderCfg(); }, true);
 document.addEventListener('change', e => {
   const t = e.target, D = t.dataset;
-  if (D.g !== undefined) { t.checked ? picked.add(D.g) : picked.delete(D.g); $('mOk').disabled = !picked.size || busy || mode === 'err'; $('mOk').textContent = `고른 ${picked.size}곳 ${round}차 확정`; }
+  if (D.g !== undefined) { sure = ''; t.checked ? picked.add(D.g) : picked.delete(D.g); $('mOk').disabled = !picked.size || busy || mode === 'err'; $('mOk').textContent = `고른 ${picked.size}곳 ${round}차 확정`; }
   else if (D.q !== undefined) { const l = calc.lines[D.q]; l.qty = r3(Math.max(0, num(t.value))); t.value = l.qty; ed[round][l.k] = { qty: l.qty }; sync(D.q); bar(); }
   else if (D.p !== undefined) { const l = calc.lines[D.p], v = t.value.split(/[,\s/+]+/).map(num).filter(n => n > 0); l.pieces = v.map((q, i) => ({ c: v.length === l.pieces.length ? l.pieces[i].c : '', q })); l.qty = r3(v.reduce((a, b) => a + b, 0)); t.value = v.join(', '); sync(D.p); ed[round][l.k] = { qty: l.qty, pieces: l.pieces }; bar(); }
   else if (D.i !== undefined) { cfg.items[D.i] = t.value; saveCfg(); }
