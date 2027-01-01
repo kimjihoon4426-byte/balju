@@ -12,9 +12,9 @@ let tab='course',sel=null,q='',filt='all',past=[],pick=null,brush=null,map=null,
 const copyS=x=>JSON.parse(JSON.stringify(x));
 
 // ---------- 깃발
-function svg(sp,n='',c='#30363f',w=38){const f=SP[sp]?.[1]||SP.normal[1];
+function svg(sp,n='',c='#30363f',w=28){const f=SP[sp]?.[1]||SP.normal[1];
   const cloth={urgent:'M5 2 L37 12 L5 23Z',normal:'M5 3 H35 V22 H5Z',slow:'M5 3 H36 L29 12.5 L36 22 H5Z'}[sp]||'M5 3 H35 V22 H5Z',x=sp==='urgent'?14:sp==='slow'?17:20;
-  return `<svg width="${w}" height="${w*44/38}" viewBox="0 0 38 44" aria-hidden="true"><path d="${cloth}" fill="${f}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><rect x="3" y="1" width="3" height="38" rx="1.5" fill="#262b33"/><circle cx="4.5" cy="39" r="4.5" fill="${c}" stroke="#fff" stroke-width="1.5"/>${n!==''?`<text x="${x}" y="17" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff" font-family="sans-serif">${n}</text>`:''}</svg>`}
+  return `<svg width="${w}" height="${w*44/38}" viewBox="0 0 38 44" aria-hidden="true"><path d="${cloth}" fill="${f}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><rect x="3" y="1" width="3" height="38" rx="1.5" fill="#262b33"/><circle cx="4.5" cy="39" r="4.5" fill="${c}" stroke="#fff" stroke-width="1.5"/>${n!==''?`<text x="${x}" y="${sp==='urgent'?17:18}" text-anchor="middle" font-size="${sp==='urgent'?13.5:16}" font-weight="700" fill="#fff" font-family="sans-serif">${n}</text>`:''}</svg>`}
 const spBtns=(cur,attr)=>Object.entries(SP).map(([k,v])=>`<button type="button" ${attr(k)} aria-pressed="${k===cur}">${svg(k,'','#30363f',19)}${v[0]}</button>`).join('');
 
 // ---------- 서버 저장
@@ -162,7 +162,7 @@ function place(title,o,done,depot){const v={n:'',a:'',p:'',lat:null,lng:null,spe
     $('#f-s').onclick=find;$('#f-a').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find()}};
     $('#pf').onsubmit=async e=>{e.preventDefault();keep();if(!v.n)return;if(v.lat===null&&v.a&&map){const r=(await geo(v.a)).find(x=>x.exact);if(r)set(r.lat,r.lng)}if(depot&&v.lat===null)return toast('주소를 찾거나 지도에서 위치를 찍어 주세요');dlg.close();done(v)}};show()}
 function custBox(c){place(c?'거래처 수정':'거래처 추가',c,v=>{const id=c?.id||uid();change(()=>{if(c)Object.assign(C(id),v);else S.cust.push({...v,id,x:false})},`${v.n} ${c?'저장':'추가'}했습니다`);if(v.lat!==null){hit=id;flagsDraw();goTo(v,4)}})}
-function depotBox(){place('출발지',S.depot||{n:'창고'},v=>change(()=>S.depot={n:v.n,a:v.a,lat:v.lat,lng:v.lng},'출발지를 정했습니다'),true)}
+function depotBox(){place('출발지',S.depot||{n:'본사'},v=>change(()=>S.depot={n:v.n,a:v.a,lat:v.lat,lng:v.lng},'출발지를 정했습니다'),true)}
 function importFile(){const i=document.createElement('input');i.type='file';i.accept='.json';i.onchange=async()=>{let j;try{j=JSON.parse(await i.files[0].text())}catch{}
     const c=Array.isArray(j)?j:j?.cust;if(!Array.isArray(c)||!c.every(x=>typeof x.id==='string'&&typeof x.n==='string'))return toast('거래처 자료 파일이 아닙니다');const ids=new Set(c.map(x=>x.id));
     const num=x=>Number.isFinite(x)?x:null;
@@ -190,11 +190,11 @@ const top3=cs=>['urgent','normal','slow'].find(s=>cs.some(c=>c.speed===s));
 function flagsDraw(){if(!map)return;const g=new Map();for(const c of S.cust)if(c.lat!==null){const k=placeKey(c);g.has(k)?g.get(k).push(c):g.set(k,[c])}
   for(const[k,f]of flags)if(!g.has(k)){f.ov.setMap(null);flags.delete(k)}
   const where=new Map();S.courses.forEach(k=>k.stops.forEach((id,i)=>where.set(id,[k,i+1])));
-  for(const[key,cs]of g){let f=flags.get(key);if(!f){const el=document.createElement('button');el.className='flag';el.onclick=e=>{e.stopPropagation();tap(key)};const ov=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,xAnchor:.12,yAnchor:.95,clickable:true,zIndex:2});ov.setMap(map);f={ov,el,html:''};flags.set(key,f)} // 카카오 객체에 직접 속성을 붙이면 내부 이름과 겹쳐 지도가 깨진다
+  for(const[key,cs]of g){let f=flags.get(key);if(!f){const el=document.createElement('button');el.className='flag';el.onclick=e=>{e.stopPropagation();tap(key)};const ov=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,xAnchor:.12,yAnchor:.89,clickable:true,zIndex:2});ov.setMap(map);f={ov,el,html:''};flags.set(key,f)} // 카카오 객체에 직접 속성을 붙이면 내부 이름과 겹쳐 지도가 깨진다
     const w=cs.map(c=>where.get(c.id)).find(Boolean),nm=cs[0].n+(cs.length>1?` 외 ${cs.length-1}`:''),s=top3(cs),el=f.el,h=svg(s,w?w[1]:'',w?w[0].color:'#fff')+`<i>${esc(nm)}</i>`;
     if(f.html!==h){el.innerHTML=h;f.html=h;el.setAttribute('aria-label',`${nm}, ${SP[s][0]}`)}
     el.classList.toggle('dim',!!(w&&sel&&w[0].id!==sel));const on=cs.some(c=>c.id===hit);el.classList.toggle('hit',on);f.ov.setZIndex(on?5:s==='urgent'?3:2)}
-  homeO?.setMap(null);homeO=null;if(S.depot){const el=document.createElement('div');el.className='home';el.textContent=S.depot.n;homeO=new kakao.maps.CustomOverlay({position:LL(S.depot),content:el,zIndex:4});homeO.setMap(map)}}
+  homeO?.setMap(null);homeO=null;if(S.depot){const el=document.createElement('div');el.className='home';el.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 21V9l9-6 9 6v12h-6v-7H9v7z"/></svg><span></span>';el.lastChild.textContent=S.depot.n;homeO=new kakao.maps.CustomOverlay({position:LL(S.depot),content:el,yAnchor:1,zIndex:6});homeO.setMap(map)}}
 function tap(key){const cs=at(key);if(!cs.length)return;if(pick)return pick.ok(cs[0]);hit=null;const ids=cs.map(c=>c.id),nm=cs.length>1?`${cs[0].n} 외 ${cs.length-1}곳`:cs[0].n;
   if(brush)return change(()=>ids.forEach(i=>C(i).speed=brush),`${nm}: ${SP[brush][0]}`);
   if(admin&&sel&&tab==='course'){const k=K(sel),all=cs.every(c=>k.stops.includes(c.id)),old=cs.map(c=>owner(c.id)).find(o=>o&&o!==k);
