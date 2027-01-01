@@ -238,7 +238,8 @@ function info(cs){closePop();if(!map||!cs.length||cs[0].lat===null)return;const 
   for(const t of['mousedown','touchstart','wheel','dblclick'])el.addEventListener(t,e=>e.stopPropagation(),{passive:true});
   el.addEventListener('click',e=>{e.stopPropagation();act(e)}); // 지도가 클릭을 가로채도 버튼이 눌리게
   if(innerWidth<=760){el.classList.add('sheet');document.body.append(el);pop={setMap(){el.remove()}};return}
-  pop=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,yAnchor:1.18,zIndex:9,clickable:true});pop.setMap(map)}
+  pop=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,yAnchor:1.18,zIndex:9,clickable:true});pop.setMap(map);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{if(!el.isConnected)return;const gap=$('#legend').getBoundingClientRect().bottom+10-el.getBoundingClientRect().top;if(gap>0)map.panBy(0,-Math.ceil(gap))}))}
 function goTo(p,l){if(!map)return;if(map.getLevel()>l)map.setLevel(l);map.setCenter(LL(p))}
 function fly(id){const c=C(id);if(c.lat===null)return admin&&custBox(c);hit=id;flagsDraw();goTo(c,4);if(tab==='cust'||!admin)info([c])}
 function fit(p){if(!map||!p.length)return;if(p.length===1)return goTo(p[0],4);const b=new kakao.maps.LatLngBounds();p.forEach(x=>b.extend(LL(x)));map.setBounds(b,70,50,50,50)}
