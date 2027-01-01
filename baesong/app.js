@@ -188,12 +188,12 @@ function legend(){const n=k=>S.cust.filter(c=>c.lat!==null&&c.speed===k).length;
 const at=key=>S.cust.filter(c=>c.lat!==null&&placeKey(c)===key);
 const top3=cs=>['urgent','normal','slow'].find(s=>cs.some(c=>c.speed===s));
 function flagsDraw(){if(!map)return;const g=new Map();for(const c of S.cust)if(c.lat!==null){const k=placeKey(c);g.has(k)?g.get(k).push(c):g.set(k,[c])}
-  for(const[k,o]of flags)if(!g.has(k)){o.setMap(null);flags.delete(k)}
+  for(const[k,f]of flags)if(!g.has(k)){f.ov.setMap(null);flags.delete(k)}
   const where=new Map();S.courses.forEach(k=>k.stops.forEach((id,i)=>where.set(id,[k,i+1])));
-  for(const[key,cs]of g){let o=flags.get(key);if(!o){const el=document.createElement('button');el.className='flag';el.onclick=e=>{e.stopPropagation();tap(key)};o=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,xAnchor:.12,yAnchor:.95,clickable:true,zIndex:2});o.setMap(map);o.el=el;flags.set(key,o)}
-    const w=cs.map(c=>where.get(c.id)).find(Boolean),nm=cs[0].n+(cs.length>1?` 외 ${cs.length-1}`:''),s=top3(cs),el=o.el,h=svg(s,w?w[1]:'',w?w[0].color:'#fff')+`<i>${esc(nm)}</i>`;
-    if(o.h!==h){el.innerHTML=h;o.h=h;el.setAttribute('aria-label',`${nm}, ${SP[s][0]}`)}
-    el.classList.toggle('dim',!!(w&&sel&&w[0].id!==sel));const on=cs.some(c=>c.id===hit);el.classList.toggle('hit',on);o.setZIndex(on?5:s==='urgent'?3:2)}
+  for(const[key,cs]of g){let f=flags.get(key);if(!f){const el=document.createElement('button');el.className='flag';el.onclick=e=>{e.stopPropagation();tap(key)};const ov=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,xAnchor:.12,yAnchor:.95,clickable:true,zIndex:2});ov.setMap(map);f={ov,el,html:''};flags.set(key,f)} // 카카오 객체에 직접 속성을 붙이면 내부 이름과 겹쳐 지도가 깨진다
+    const w=cs.map(c=>where.get(c.id)).find(Boolean),nm=cs[0].n+(cs.length>1?` 외 ${cs.length-1}`:''),s=top3(cs),el=f.el,h=svg(s,w?w[1]:'',w?w[0].color:'#fff')+`<i>${esc(nm)}</i>`;
+    if(f.html!==h){el.innerHTML=h;f.html=h;el.setAttribute('aria-label',`${nm}, ${SP[s][0]}`)}
+    el.classList.toggle('dim',!!(w&&sel&&w[0].id!==sel));const on=cs.some(c=>c.id===hit);el.classList.toggle('hit',on);f.ov.setZIndex(on?5:s==='urgent'?3:2)}
   homeO?.setMap(null);homeO=null;if(S.depot){const el=document.createElement('div');el.className='home';el.textContent=S.depot.n;homeO=new kakao.maps.CustomOverlay({position:LL(S.depot),content:el,zIndex:4});homeO.setMap(map)}}
 function tap(key){const cs=at(key);if(!cs.length)return;if(pick)return pick.ok(cs[0]);hit=null;const ids=cs.map(c=>c.id),nm=cs.length>1?`${cs[0].n} 외 ${cs.length-1}곳`:cs[0].n;
   if(brush)return change(()=>ids.forEach(i=>C(i).speed=brush),`${nm}: ${SP[brush][0]}`);
