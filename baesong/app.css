@@ -76,3 +76,4 @@ select{width:100%;height:42px;border:1px solid #b9bec6;border-radius:8px;padding
 #mapbox{overflow:hidden}#map{width:100%;height:100%}
 .home{position:relative;display:flex;align-items:center;gap:6px;background:#ffd400;color:#111;border:3px solid #111;border-radius:12px;padding:6px 13px 6px 9px;margin-bottom:12px;font-size:18px;font-weight:800;line-height:1.2;white-space:nowrap;box-shadow:0 3px 10px #0008}
 .home::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:10px solid transparent;border-top:12px solid #111;border-bottom:0}
+#legend .add{padding:0 12px;color:#fff}

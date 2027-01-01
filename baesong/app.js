@@ -106,7 +106,7 @@ function sheet(k){const t=sumText(k);return `[${k.name}] ${k.stops.length}곳${t
 async function copy(t){try{await navigator.clipboard.writeText(t);toast('복사했습니다. 카카오톡에 붙여넣으세요.')}catch{box(`<h2>아래 내용을 복사하세요</h2><textarea id="cp" readonly style="width:100%;height:280px;font:inherit">${esc(t)}</textarea><div class="end"><button data-close>닫기</button></div>`);$('#cp').select()}}
 
 // ---------- 누르기
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset,i=+d.i,swap=(x,y)=>change(()=>{const s=K(sel).stops;[s[x],s[y]]=[s[y],s[x]]});
+function act(e){const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset,i=+d.i,swap=(x,y)=>change(()=>{const s=K(sel).stops;[s[x],s[y]]=[s[y],s[x]]});
   ({sel(){sel=sel===d.k?null:d.k;closePop();draw();if(sel)fit(route(K(sel)))},
   addk(){change(()=>{const n={id:uid(),name:newName(),color:nextColor(),sort:0,stops:[],driver:null};S.courses.push(n);sel=n.id})},
   delk(){const n=K(sel).name;change(()=>{S.courses=S.courses.filter(x=>x.id!==sel);sel=null},`${n} 삭제했습니다`)},
@@ -118,7 +118,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
   cycle(){const o=Object.keys(SP),n=o[(o.indexOf(C(d.c).speed)+1)%3];change(()=>C(d.c).speed=n,`${C(d.c).n}: ${SP[n][0]}`)},
   speed(){change(()=>C(d.c).speed=d.s);info(at(placeKey(C(d.c))))},
   brush(){brush=brush===d.s?null:d.s;closePop();legend();bar()},popx(){closePop()},
-  put(){const o=owner(d.c);change(()=>{S.courses.forEach(k=>k.stops=k.stops.filter(x=>x!==d.c));if(o?.id!==d.k)K(d.k).stops.push(d.c)});info(at(placeKey(C(d.c))))}})[d.a]?.()});
+  put(){const o=owner(d.c);change(()=>{S.courses.forEach(k=>k.stops=k.stops.filter(x=>x!==d.c));if(o?.id!==d.k)K(d.k).stops.push(d.c)});info(at(placeKey(C(d.c))))}})[d.a]?.()}
+document.addEventListener('click',act);
 function del(id){const n=C(id).n;closePop();change(()=>{S.cust=S.cust.filter(c=>c.id!==id);S.courses.forEach(k=>k.stops=k.stops.filter(x=>x!==id))},`${n} 삭제했습니다`)}
 for(const t of['course','cust'])$('#tab-'+t).onclick=()=>{tab=t;side();$('#body').scrollTop=0};$('#undo').onclick=undo;
 const B=$('#body'),li=e=>e.target.closest?.('.stop');let from=null;
@@ -169,9 +170,14 @@ function importFile(){const i=document.createElement('input');i.type='file';i.ac
     change(()=>{S.cust=c.map(x=>({id:x.id,n:x.n.slice(0,80),a:x.a||'',p:x.p||'',lat:num(x.lng)===null?null:num(x.lat),lng:num(x.lat)===null?null:num(x.lng),x:!!x.x,speed:SP[x.speed]?x.speed:'normal'}));
       S.courses=(j.courses||[]).map((k,n)=>({id:String(k.id),name:String(k.name).slice(0,30),color:/^#[0-9a-f]{6}$/i.test(k.color)?k.color:COL[n%12],sort:n,stops:(k.stops||[]).filter(x=>ids.has(x)),driver:null}));
       if(!S.courses.length)S.courses=[1,2,3].map(n=>({id:uid()+n,name:n+'코스',color:COL[n-1],sort:n-1,stops:[],driver:null}));if(j.depot&&Number.isFinite(j.depot.lat)&&Number.isFinite(j.depot.lng))S.depot=j.depot},`거래처 ${c.length}곳을 불러왔습니다`);fitAll()};i.click()}
-$('#menu').onclick=()=>{box(`<h2>메뉴</h2>${admin?`<div class="row" style="flex-wrap:wrap"><button id="m-d">기사님 계정</button><button id="m-k">카카오 지도 키</button><button id="m-b">백업 저장</button></div>`:''}<div class="end"><button class="left" id="m-o">로그아웃</button><button data-close>닫기</button></div>`);
-  $('#m-o').onclick=async()=>{await queue;await DB.auth.signOut({scope:'local'});location.reload()};if(!admin)return;$('#m-d').onclick=driverBox;$('#m-k').onclick=keyBox;
+$('#menu').onclick=()=>{box(`<h2>메뉴</h2>${admin?`<div class="row" style="flex-wrap:wrap"><button id="m-l">기본 거래처 목록</button><button id="m-d">기사님 계정</button><button id="m-k">카카오 지도 키</button><button id="m-b">백업 저장</button></div>`:''}<div class="end"><button class="left" id="m-o">로그아웃</button><button data-close>닫기</button></div>`);
+  $('#m-o').onclick=async()=>{await queue;await DB.auth.signOut({scope:'local'});location.reload()};if(!admin)return;$('#m-l').onclick=baseBox;$('#m-d').onclick=driverBox;$('#m-k').onclick=keyBox;
   $('#m-b').onclick=()=>{const a=document.createElement('a'),d=new Date();a.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:'application/json'}));a.download=`배송코스_${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}};
+async function baseBox(){const r=await DB.from('route_base').select('customers,saved_at').eq('id',1).maybeSingle();if(r.error)return toast('기본 목록을 불러오지 못했습니다');const L=r.data?.customers||[],now=new Set(S.cust.map(c=>c.id)),ids=new Set(L.map(c=>c.id)),gone=L.filter(c=>!now.has(c.id)).length,add=S.cust.filter(c=>!ids.has(c.id)).length;
+  box(`<h2>기본 거래처 목록</h2><p style="margin:0">저장된 기본 목록은 <b>${L.length}곳</b>${r.data?` (${new Date(r.data.saved_at).toLocaleDateString('ko-KR')} 저장)`:''}, 지금 목록은 <b>${S.cust.length}곳</b>입니다.</p><p class="hint">기본 목록보다 ${add}곳 늘고 ${gone}곳 빠졌습니다.</p>
+  <div class="acts"><button class="go" id="bl-s">지금 목록을 기본으로 저장</button><button id="bl-r" ${L.length?'':'disabled'}>기본 목록으로 되돌리기</button></div><p class="hint">되돌리면 그 뒤에 추가하거나 고친 거래처는 사라집니다.</p><div class="end"><button data-close>닫기</button></div>`);
+  $('#bl-s').onclick=async()=>{await queue;if(state==='fail')return toast('먼저 저장 문제를 해결해 주세요');const n=S.cust.length,w=await DB.from('route_base').upsert([{id:1,customers:S.cust,saved_at:new Date().toISOString()}]);dlg.close();toast(w.error?'저장하지 못했습니다':`${n}곳을 기본 목록으로 저장했습니다`)};
+  $('#bl-r').onclick=()=>{dlg.close();closePop();change(()=>{S.cust=copyS(L);S.courses.forEach(k=>k.stops=k.stops.filter(x=>ids.has(x)))},`기본 목록 ${L.length}곳으로 되돌렸습니다`)}}
 function keyBox(){box(`<h2>카카오 지도 키</h2><form id="kf"><p style="margin:0">카카오 개발자 사이트의 <b>JavaScript 키</b>만 넣으세요. REST API 키나 어드민 키는 여기에 넣으면 안 됩니다.</p><label for="k-v">JavaScript 키</label><input id="k-v" value="${esc(jsKey)}" autocomplete="off" required pattern="[0-9a-fA-F]{32}" title="영문과 숫자 32자리"><div class="end"><button type="button" data-close>취소</button><button class="go">저장</button></div></form>`);
   $('#kf').onsubmit=async e=>{e.preventDefault();const r=await DB.from('route_settings').update({kakao_js_key:$('#k-v').value.trim()}).eq('id',1);if(r.error)return toast('저장하지 못했습니다');await queue;location.reload()}}
 function driverBox(){box(`<h2>기사님 계정</h2><p style="margin:0">기사님은 자기에게 배정된 코스만 볼 수 있고 바꿀 수는 없습니다.</p><ul>${drivers.map(d=>`<li class="cust"><span class="nm">${esc(d.name)}<small>아이디 ${esc(d.login_id)}</small></span><button data-p="${d.user_id}">비밀번호 변경</button><button data-x="${d.user_id}" class="warn">삭제</button></li>`).join('')||'<li class="hint">아직 없습니다.</li>'}</ul>
@@ -184,7 +190,7 @@ function driverBox(){box(`<h2>기사님 계정</h2><p style="margin:0">기사님
 // ---------- 카카오 지도
 const LL=p=>new kakao.maps.LatLng(p.lat,p.lng);
 function bar(){const t=pick?'지도를 눌러 위치를 찍으세요':brush?`깃발을 누르면 "${SP[brush][0]}"로 바뀝니다`:'';$('#bar').innerHTML=t?`<div><span>${t}</span><button id="p-no">${pick?'취소':'끝내기'}</button></div>`:'';if(t)$('#p-no').onclick=()=>{if(pick)pick.no();else{brush=null;legend();bar()}};map?.setCursor(pick?'crosshair':'')}
-function legend(){const n=k=>S.cust.filter(c=>c.lat!==null&&c.speed===k).length;$('#legend').innerHTML=Object.entries(SP).map(([k,v])=>`<button ${admin?`data-a="brush" data-s="${k}" aria-pressed="${brush===k}" title="눌러서 깃발 바꾸기"`:'disabled style="opacity:1"'}>${svg(k,'','#30363f',20)}${v[0]} ${n(k)}</button>`).join('')}
+function legend(){const n=k=>S.cust.filter(c=>c.lat!==null&&c.speed===k).length;$('#legend').innerHTML=Object.entries(SP).map(([k,v])=>`<button ${admin?`data-a="brush" data-s="${k}" aria-pressed="${brush===k}" title="눌러서 깃발 바꾸기"`:'disabled style="opacity:1"'}>${svg(k,'','#30363f',20)}${v[0]} ${n(k)}</button>`).join('')+(admin?'<button class="go add" data-a="addc">+ 업체 추가</button>':'')}
 const at=key=>S.cust.filter(c=>c.lat!==null&&placeKey(c)===key);
 const top3=cs=>['urgent','normal','slow'].find(s=>cs.some(c=>c.speed===s));
 function flagsDraw(){if(!map)return;const g=new Map();for(const c of S.cust)if(c.lat!==null){const k=placeKey(c);g.has(k)?g.get(k).push(c):g.set(k,[c])}
@@ -202,8 +208,9 @@ function tap(key){const cs=at(key);if(!cs.length)return;if(pick)return pick.ok(c
   else info(cs)}
 function closePop(){pop?.setMap(null);pop=null}
 function info(cs){closePop();if(!map||!cs.length||cs[0].lat===null)return;const el=document.createElement('div');el.className='pop';
-  el.innerHTML='<button class="x" data-a="popx" aria-label="닫기">✕</button>'+cs.map(c=>{const o=owner(c.id);return `<section><b>${esc(c.n)}</b><p>${esc(c.a)}</p>${c.p?`<p>${esc(c.p)}</p>`:''}${admin?`<div class="sp">${spBtns(c.speed,k=>`data-a="speed" data-c="${esc(c.id)}" data-s="${k}"`)}</div><div class="acts">${S.courses.map(k=>`<button data-a="put" data-c="${esc(c.id)}" data-k="${esc(k.id)}" style="border-color:${k.color};${o===k?`background:${k.color};color:#fff`:''}">${esc(k.name)}</button>`).join('')}<button data-a="edit" data-c="${esc(c.id)}">수정</button></div>`:`<p><b style="color:${SP[c.speed][1]}">${SP[c.speed][0]}</b></p>`}</section>`}).join('');
+  el.innerHTML='<button class="x" data-a="popx" aria-label="닫기">✕</button>'+cs.map(c=>{const o=owner(c.id);return `<section><b>${esc(c.n)}</b><p>${esc(c.a)}</p>${c.p?`<p>${esc(c.p)}</p>`:''}${admin?`<div class="sp">${spBtns(c.speed,k=>`data-a="speed" data-c="${esc(c.id)}" data-s="${k}"`)}</div><div class="acts">${S.courses.map(k=>`<button data-a="put" data-c="${esc(c.id)}" data-k="${esc(k.id)}" style="border-color:${k.color};${o===k?`background:${k.color};color:#fff`:''}">${esc(k.name)}</button>`).join('')}<button data-a="edit" data-c="${esc(c.id)}">수정</button><button class="warn" data-a="delc" data-c="${esc(c.id)}">삭제</button></div>`:`<p><b style="color:${SP[c.speed][1]}">${SP[c.speed][0]}</b></p>`}</section>`}).join('');
   for(const t of['mousedown','touchstart','wheel','dblclick'])el.addEventListener(t,e=>e.stopPropagation(),{passive:true});
+  el.addEventListener('click',e=>{e.stopPropagation();act(e)}); // 지도가 클릭을 가로채도 버튼이 눌리게
   pop=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,yAnchor:1.18,zIndex:9,clickable:true});pop.setMap(map)}
 function goTo(p,l){if(!map)return;if(map.getLevel()>l)map.setLevel(l);map.setCenter(LL(p))}
 function fly(id){const c=C(id);if(c.lat===null)return admin&&custBox(c);hit=id;flagsDraw();goTo(c,4);if(tab==='cust'||!admin)info([c])}
