@@ -197,10 +197,18 @@ function flagsDraw(){if(!map)return;const g=new Map();for(const c of S.cust)if(c
   for(const[k,f]of flags)if(!g.has(k)){f.ov.setMap(null);flags.delete(k)}
   const where=new Map();S.courses.forEach(k=>k.stops.forEach((id,i)=>where.set(id,[k,i+1])));
   for(const[key,cs]of g){let f=flags.get(key);if(!f){const el=document.createElement('button');el.className='flag';el.onclick=e=>{e.stopPropagation();tap(key)};const ov=new kakao.maps.CustomOverlay({position:LL(cs[0]),content:el,xAnchor:.12,yAnchor:.89,clickable:true,zIndex:2});ov.setMap(map);f={ov,el,html:''};flags.set(key,f)} // 카카오 객체에 직접 속성을 붙이면 내부 이름과 겹쳐 지도가 깨진다
-    const w=cs.map(c=>where.get(c.id)).find(Boolean),nm=cs[0].n+(cs.length>1?` 외 ${cs.length-1}`:''),s=top3(cs),el=f.el,h=svg(s,w?w[1]:'',w?w[0].color:'#fff')+`<i>${esc(nm)}</i>`;
+    const w=cs.map(c=>where.get(c.id)).find(Boolean),nm=cs[0].n+(cs.length>1?` 외 ${cs.length-1}`:''),s=f.sp=top3(cs),el=f.el,h=svg(s,w?w[1]:'',w?w[0].color:'#fff')+`<i>${esc(nm)}</i>`;
     if(f.html!==h){el.innerHTML=h;f.html=h;el.setAttribute('aria-label',`${nm}, ${SP[s][0]}`)}
     el.classList.toggle('dim',!!(w&&sel&&w[0].id!==sel));const on=cs.some(c=>c.id===hit);el.classList.toggle('hit',on);f.ov.setZIndex(on?5:s==='urgent'?3:2)}
-  homeO?.setMap(null);homeO=null;if(S.depot){const el=document.createElement('div');el.className='home';el.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 21V9l9-6 9 6v12h-6v-7H9v7z"/></svg><span></span>';el.lastChild.textContent=S.depot.n;homeO=new kakao.maps.CustomOverlay({position:LL(S.depot),content:el,yAnchor:1,zIndex:6});homeO.setMap(map)}}
+  homeO?.setMap(null);homeO=null;if(S.depot){const el=document.createElement('div');el.className='home';el.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 21V9l9-6 9 6v12h-6v-7H9v7z"/></svg><span></span>';el.lastChild.textContent=S.depot.n;homeO=new kakao.maps.CustomOverlay({position:LL(S.depot),content:el,yAnchor:1,zIndex:6});homeO.setMap(map)}labels()}
+// 업체명: 조금만 확대해도 보이되 이름과 깃발이 서로 가리지 않을 때만 띄운다
+let labT=0;function labels(){cancelAnimationFrame(labT);labT=requestAnimationFrame(()=>{if(!map)return;const lv=map.getLevel(),box=$('#map').getBoundingClientRect(),F=[];
+  for(const f of flags.values()){const a=f.el.getBoundingClientRect(),seen=lv<=8&&a.right>box.left&&a.left<box.right&&a.bottom>box.top&&a.top<box.bottom;if(seen){const i=f.el.querySelector('i');f.el.classList.add('lab');F.push({f,a,w:i.offsetWidth,h:i.offsetHeight,p:f.el.classList.contains('hit')?0:f.el.classList.contains('dim')?3:f.sp==='urgent'?1:2})}else f.el.classList.remove('lab','side')}
+  F.sort((x,y)=>x.p-y.p);const used=[],cut=(r,s)=>r[0]<s[2]&&r[2]>s[0]&&r[1]<s[3]&&r[3]>s[1];
+  const put=F.map(o=>{const a=o.a,x=a.left+a.width*.12,below=[x-o.w/2,a.bottom,x+o.w/2,a.bottom+o.h+2],side=[a.right,a.top+1,a.right+o.w+2,a.top+1+o.h],
+    free=q=>!used.some(u=>cut(q,u))&&(lv<=3||!F.some(z=>z!==o&&cut(q,[z.a.left+1,z.a.top+1,z.a.right-3,z.a.bottom-2])));
+    const k=free(below)?1:free(side)?2:o.p===0||lv<=2?1:0;if(k)used.push(k===1?below:side);return[o.f.el,k]});
+  put.forEach(([el,k])=>{el.classList.toggle('lab',!!k);el.classList.toggle('side',k===2)})})}
 function tap(key){const cs=at(key);if(!cs.length)return;if(pick)return pick.ok(cs[0]);hit=null;const ids=cs.map(c=>c.id),nm=cs.length>1?`${cs[0].n} 외 ${cs.length-1}곳`:cs[0].n;
   if(brush)return change(()=>ids.forEach(i=>C(i).speed=brush),`${nm}: ${SP[brush][0]}`);
   if(admin&&sel&&tab==='course'){const k=K(sel),all=cs.every(c=>k.stops.includes(c.id)),old=cs.map(c=>owner(c.id)).find(o=>o&&o!==k);
@@ -223,7 +231,7 @@ function noMap(t,btn){const n=$('#note');n.hidden=false;n.innerHTML=`<b>${t}</b>
 function mapStart(){if(!jsKey)return noMap('카카오 지도 키를 넣으면 지도가 나옵니다.',true);const s=document.createElement('script');s.src='https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&libraries=services&appkey='+encodeURIComponent(jsKey);
   s.onerror=()=>noMap('카카오 지도를 열지 못했습니다. JavaScript 키와 사이트 주소 등록, 카카오맵 사용 설정을 확인하세요.',true);
   s.onload=()=>kakao.maps.load(()=>{map=new kakao.maps.Map($('#map'),{center:LL(HUB),level:8});map.addControl(new kakao.maps.ZoomControl(),kakao.maps.ControlPosition.RIGHT);
-    const near=()=>$('#map').classList.toggle('near',map.getLevel()<=4);kakao.maps.event.addListener(map,'zoom_changed',near);
+    kakao.maps.event.addListener(map,'idle',labels);
     kakao.maps.event.addListener(map,'click',e=>{if(pick)pick.ok({lat:+e.latLng.getLat().toFixed(6),lng:+e.latLng.getLng().toFixed(6)});else closePop()});
     new ResizeObserver(()=>map.relayout()).observe($('#map'));draw();fitAll()});document.head.append(s)}
 
