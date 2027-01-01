@@ -106,14 +106,16 @@ function driverHTML(){if(!S.courses.length)return'<p class="hint">아직 배정�
   return S.courses.map(k=>`<section style="--c:${k.color};margin-bottom:22px"><div class="row"><span class="dot"></span><b style="font-size:19px">${esc(k.name)}</b></div><p class="sum"><b>${k.stops.length}곳</b> ${sumText(k)}</p>${nav(k)}
   <ol>${k.stops.map((id,i)=>{const c=C(id),tel=c.p.replace(/[^\d+]/g,'');return `<li class="stop"><span class="num">${i+1}</span>${svg(c.speed,'','#30363f',22,!!c.grp)}<button class="nm" data-a="fly" data-c="${esc(id)}">${esc(c.n)}<small>${esc(c.a)}</small></button>${tel?`<a href="tel:${tel}">전화</a>`:''}${c.lat!==null?`<a target="_blank" rel="noopener" href="https://map.kakao.com/link/to/${linkPt(c)}">안내</a>`:''}</li>`}).join('')}</ol></section>`).join('')}
 function gdBar(pick){const n=gd().length;if(!n)return'';const v=gd().filter(shown).length;return `<div class="gd"><label><input type="checkbox" data-gd="all" ${v?'checked':''} ${v&&v<n?'data-some':''}>${GD} <small>${v}/${n}곳 보임</small></label>${pick?'<button data-a="gdlist">골라서 보기</button>':''}</div>`}
+const zip=s=>String(s||'').toLowerCase().replace(/\s/g,''),CHO='ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ',cho=s=>[...s].map(c=>{const n=c.charCodeAt(0)-44032;return n>=0&&n<11172?CHO[Math.floor(n/588)]:c}).join('');
+const hitQ=(c,t)=>{const n=zip(c.n);return n.includes(t)||(/[ㄱ-ㅎ]/.test(t)&&cho(n).includes(cho(t)))||zip(c.a).includes(t)||(/^[\d-]{3,}$/.test(t)&&c.p.replace(/\D/g,'').includes(t.replace(/\D/g,'')))};
 const nofix=c=>c.lat===null||c.x;
-function custHTML(){const F={all:c=>!c.grp,gd:c=>!!c.grp,free:c=>!owner(c.id)&&vis(c),fix:nofix},z=s=>s.toLowerCase().replace(/\s/g,''),t=z(q);
-  const L=S.cust.filter(c=>(F[filt](c)||(t&&filt==='all'))&&(!t||z(c.n+c.a+c.p).includes(t)));
+function custHTML(){const F={all:c=>!c.grp,gd:c=>!!c.grp,free:c=>!owner(c.id)&&vis(c),fix:nofix},t=zip(q);
+  const L=S.cust.filter(c=>(F[filt](c)||(t&&filt==='all'))&&(!t||hitQ(c,t)));
   const chip=(f,l)=>`<button data-a="filt" data-f="${f}" aria-pressed="${filt===f}">${l} ${S.cust.filter(F[f]).length}</button>`;
   return setup()+`<div class="row"><input id="q" class="grow" placeholder="업체명, 주소, 전화 찾기" aria-label="거래처 찾기" value="${esc(q)}"><button class="go" data-a="addc" style="flex:none;height:42px">+ 추가</button></div>
   <div class="chips">${chip('all','기본')}${gd().length?chip('gd',GD):''}${chip('free','미배정')}${chip('fix','위치 확인')}</div>${filt==='fix'&&S.cust.some(c=>nofix(c)&&c.a)?'<button data-a="geoall">주소로 위치 다시 찾기</button>':''}
   ${filt==='gd'?gdBar()+'<div class="acts"><button data-a="gdon">모두 보이기</button><button data-a="gdoff">모두 가리기</button></div>':''}
-  <ul>${L.map(c=>{const k=owner(c.id);return `<li class="cust">${filt==='gd'?`<input type="checkbox" class="ck" data-gd="${esc(c.id)}" ${vis(c)?'checked':''} ${k?'disabled title="코스에 담긴 업체는 항상 보입니다"':''} aria-label="${esc(c.n)} 지도에 보이기">`:''}<button class="fb" data-a="cycle" data-c="${esc(c.id)}" title="깃발 바꾸기" aria-label="깃발 바꾸기, 지금 ${SP[c.speed][0]}">${svg(c.speed,'','#30363f',22,!!c.grp)}</button><button class="nm" data-a="fly" data-c="${esc(c.id)}">${esc(c.n)}<small>${c.grp&&filt!=='gd'?`<b class="gt">${esc(c.grp)}</b> `:''}${esc(c.a||'주소 없음')}</small>${nofix(c)?`<small class="warn">${c.lat===null?'지도에 없음. 수정에서 위치를 정하세요':'위치가 대략적입니다. 확인하세요'}</small>`:''}</button>${k?`<span class="tag" style="--c:${k.color}">${esc(k.name)}</span>`:''}<button data-a="edit" data-c="${esc(c.id)}" style="flex:none;font-size:14px;padding:0 9px">수정</button><button class="mini" data-a="delc" data-c="${esc(c.id)}" aria-label="${esc(c.n)} 삭제">✕</button></li>`}).join('')||'<li class="hint">맞는 거래처가 없습니다.</li>'}</ul>`}
+  <ul id="cl">${L.map(c=>{const k=owner(c.id);return `<li class="cust">${filt==='gd'?`<input type="checkbox" class="ck" data-gd="${esc(c.id)}" ${vis(c)?'checked':''} ${k?'disabled title="코스에 담긴 업체는 항상 보입니다"':''} aria-label="${esc(c.n)} 지도에 보이기">`:''}<button class="fb" data-a="cycle" data-c="${esc(c.id)}" title="깃발 바꾸기" aria-label="깃발 바꾸기, 지금 ${SP[c.speed][0]}">${svg(c.speed,'','#30363f',22,!!c.grp)}</button><button class="nm" data-a="fly" data-c="${esc(c.id)}">${esc(c.n)}<small>${c.grp&&filt!=='gd'?`<b class="gt">${esc(c.grp)}</b> `:''}${esc(c.a||'주소 없음')}</small>${nofix(c)?`<small class="warn">${c.lat===null?'지도에 없음. 수정에서 위치를 정하세요':'위치가 대략적입니다. 확인하세요'}</small>`:''}</button>${k?`<span class="tag" style="--c:${k.color}">${esc(k.name)}</span>`:''}<button data-a="edit" data-c="${esc(c.id)}" style="flex:none;font-size:14px;padding:0 9px">수정</button><button class="mini" data-a="delc" data-c="${esc(c.id)}" aria-label="${esc(c.n)} 삭제">✕</button></li>`}).join('')||'<li class="hint">맞는 거래처가 없습니다.</li>'}</ul>`}
 const linkPt=p=>encodeURIComponent(p.n.replace(/[,\/]/g,' ').slice(0,30))+','+p.lat+','+p.lng;
 function kakaoLinks(k){const p=route(k);if(!p.length)return[];if(p.length===1)return['https://map.kakao.com/link/to/'+linkPt(p[0])];const o=[];for(let i=0;i<p.length-1;i+=6)o.push('https://map.kakao.com/link/by/car/'+p.slice(i,i+7).map(linkPt).join('/'));return o}
 function sheet(k){const t=sumText(k);return `[${k.name}] ${k.stops.length}곳${t?' · '+t:''}\n`+(S.depot?`출발: ${S.depot.n}\n`:'')+k.stops.map((id,i)=>{const c=C(id);return `${i+1}. ${c.n}${c.speed!=='normal'?` (${SP[c.speed][0]})`:''}\n   ${c.a||'주소 없음'}${c.p?'\n   '+c.p:''}`}).join('\n')}
@@ -139,8 +141,7 @@ document.addEventListener('change',e=>{const d=e.target.dataset?.gd;if(d)d==='al
 function del(id){const n=C(id).n;closePop();change(()=>{S.cust=S.cust.filter(c=>c.id!==id);S.courses.forEach(k=>k.stops=k.stops.filter(x=>x!==id))},`${n} 삭제했습니다`)}
 for(const t of['course','cust'])$('#tab-'+t).onclick=()=>{tab=t;side();$('#body').scrollTop=0};$('#undo').onclick=undo;
 const B=$('#body'),li=e=>e.target.closest?.('.stop');let from=null;
-B.addEventListener('input',e=>{if(e.target.id==='q'&&!e.isComposing){q=e.target.value;side()}});
-B.addEventListener('compositionend',e=>{if(e.target.id==='q'){q=e.target.value;side()}});
+B.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;const d=document.createElement('div');d.innerHTML=custHTML();$('#cl').replaceWith(d.querySelector('#cl'))}});
 B.addEventListener('change',e=>{const t=e.target;if(t.id==='kname'){const v=t.value.trim();t.value=v;if(v)change(()=>K(sel).name=v);else{t.value=K(sel).name}}if(t.id==='kdriver')change(()=>K(sel).driver=t.value||null);if(t.id==='pri')pri=t.checked;
   if(t.id==='k-f'||t.id==='k-l'){change(()=>K(sel)[t.id==='k-f'?'first':'last']=t.value||null);if(ends(K(sel)).every(Boolean))sortCourse()}});
 B.addEventListener('dragstart',e=>{const l=li(e);if(l&&admin){from=+l.dataset.i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','')}});
@@ -251,6 +252,19 @@ function mapStart(){if(!jsKey)return noMap('카카오 지도 키를 넣으면 �
     kakao.maps.event.addListener(map,'idle',labels);
     kakao.maps.event.addListener(map,'click',e=>{if(pick)pick.ok({lat:+e.latLng.getLat().toFixed(6),lng:+e.latLng.getLng().toFixed(6)});else closePop()});
     let rz=0;new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(()=>{const c=map.getCenter();map.relayout();map.setCenter(c)},60)}).observe($('#map'));draw();fitAll()});document.head.append(s)}
+
+// ---------- 지도 위 검색
+{const I=$('#find-q'),R=$('#find-r'),X=$('#find-x');let L=[];
+  const show=()=>{const t=zip(I.value);X.hidden=!I.value;if(!t){R.hidden=true;L=[];return}
+    const rank=c=>zip(c.n).startsWith(t)?0:zip(c.n).includes(t)?1:2,all=S.cust.filter(c=>hitQ(c,t)).sort((a,b)=>rank(a)-rank(b));L=all.slice(0,30);const cur=admin&&K(sel);
+    R.innerHTML=L.map((c,i)=>{const k=owner(c.id);return `<li><button class="nm" data-f="${i}">${svg(c.speed,'','#30363f',22,!!c.grp)}<span>${esc(c.n)}<small>${c.grp?`<b class="gt">${esc(c.grp)}</b> `:''}${esc(c.a||'주소 없음')}</small></span></button>${k?`<span class="tag" style="--c:${k.color}">${esc(k.name)}</span>`:''}${cur&&k!==cur?`<button class="go" data-p="${i}">담기</button>`:''}</li>`}).join('')+(all.length>L.length?`<li class="hint">${all.length}곳 중 30곳만 보입니다. 더 자세히 적어 주세요.</li>`:'')||'<li class="hint">맞는 거래처가 없습니다.</li>';R.hidden=false;R.scrollTop=0};
+  const go=c=>{if(!c)return;I.blur();R.hidden=true;if(c.lat===null)return admin?custBox(c):toast('지도 위치가 없는 업체입니다');if(!vis(c))viewOne(c.id,true);hit=c.id;flagsDraw();goTo(c,4);info(at(placeKey(c)))};
+  I.addEventListener('input',show);I.addEventListener('focus',show);
+  I.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go(L[0])}if(e.key==='Escape'){R.hidden=true;I.blur()}});
+  X.onclick=()=>{I.value='';show();I.focus()};
+  R.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.f)return go(L[+b.dataset.f]);
+    const c=L[+b.dataset.p],k=K(sel),o=owner(c.id);if(!k)return;change(()=>{S.courses.forEach(x=>x.stops=x.stops.filter(i=>i!==c.id));K(k.id).stops.push(c.id)},o?`${c.n}: ${o.name}에서 ${k.name}로 옮겼습니다`:`${c.n} ${k.name}에 담았습니다`);show()});
+  document.addEventListener('pointerdown',e=>{if(!e.target.closest('#find'))R.hidden=true})}
 
 // ---------- 휴대폰: 아래 칸 줄이기/되돌리기
 {const sd=$('#side'),bd=document.body,phone=()=>innerWidth<=760,small=()=>bd.classList.contains('small');
